@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Sistema de Hospedaje</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://script.google.com">
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
 <style>
   :root{
@@ -339,6 +342,10 @@
     text-decoration:underline;padding:0;
   }
   .header-role-row{display:flex;align-items:center;margin-top:8px;}
+  .sync-status{margin-left:12px;font-size:12px;font-weight:600;}
+  .sync-status.ok{color:var(--libre);}
+  .sync-status.saving{color:var(--ink-soft);}
+  .sync-status.error{color:var(--danger);}
 </style>
 </head>
 <body>
@@ -367,6 +374,7 @@
       <div class="header-role-row">
         <span class="role-badge" id="role-badge">—</span>
         <button class="logout-link" id="btn-logout">Cerrar sesión</button>
+        <span class="sync-status ok" id="sync-status">Guardado ✓</span>
       </div>
     </div>
     <div class="header-actions">
@@ -810,19 +818,119 @@ async function kvSet(key, value) {
   }
 }
 
+// ================== OPTIMIZACIÓN DE VELOCIDAD ==================
+// 1) Todo se descarga en UNA sola llamada (action=getAll) en vez de 12.
+// 2) Copia local (localStorage): al recargar, la pantalla aparece al instante
+//    y luego se actualiza con lo que hay en el Google Sheet.
+// 3) Guardado en segundo plano: la pantalla se actualiza de inmediato y los
+//    cambios se envían juntos (action=setMany). Si falla, se reintenta solo.
+// Si tu Apps Script todavía no tiene getAll/setMany, se usa el método antiguo.
+const KV_KEYS = ['rooms-state','history-log','expenses-log','reservations-log','caja-log',
+  'caja-fondos','caja-cortes','tienda-productos','tienda-ventas','tienda-fondo'];
+const PASS_KEYS = ['config:pass-admin','config:pass-empleado'];
+const LOCAL_CACHE_KEY = 'hospedaje-cache-v1';
+let kvCache = {};
+let prefetchedData = null;
+let alertasTimer = null;
+const pendingSaves = new Map();
+let flushTimer = null;
+let flushing = false;
+
+function readLocalCache() {
+  try { return JSON.parse(localStorage.getItem(LOCAL_CACHE_KEY)) || {}; } catch { return {}; }
+}
+function writeLocalCache() {
+  try { localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(kvCache)); } catch {}
+}
+
+async function kvGetAll() {
+  try {
+    const res = await fetch(BACKEND_URL + '?action=getAll');
+    const data = await res.json();
+    if (data && data.success && data.values) return data.values;
+  } catch (err) {}
+  // Método antiguo (una llamada por llave) si el backend aún no tiene getAll
+  const keys = [...KV_KEYS, ...PASS_KEYS];
+  const vals = await Promise.all(keys.map(kvGet));
+  const out = {};
+  keys.forEach((k, i) => { if (vals[i] != null) out[k] = vals[i]; });
+  return out;
+}
+
+async function kvSetMany(values) {
+  try {
+    const res = await fetch(BACKEND_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'setMany', values })
+    });
+    const data = await res.json();
+    if (data && data.success) return true;
+  } catch (err) {
+    return false; // sin conexión: se reintentará
+  }
+  // El backend respondió pero no conoce setMany: guardar una por una
+  const results = await Promise.all(Object.entries(values).map(([k, v]) => kvSet(k, v)));
+  return results.every(Boolean);
+}
+
+function setSyncStatus(st) {
+  const el = document.getElementById('sync-status');
+  if (!el) return;
+  el.className = 'sync-status ' + st;
+  el.textContent = st === 'saving' ? 'Guardando…' : st === 'error' ? 'Sin conexión — reintentando' : 'Guardado ✓';
+}
+
+function queueSave(key, value) {
+  kvCache[key] = value;
+  writeLocalCache();
+  pendingSaves.set(key, value);
+  setSyncStatus('saving');
+  clearTimeout(flushTimer);
+  flushTimer = setTimeout(flushSaves, 300);
+}
+
+async function flushSaves() {
+  if (flushing) { clearTimeout(flushTimer); flushTimer = setTimeout(flushSaves, 300); return; }
+  if (!pendingSaves.size) return;
+  flushing = true;
+  const batch = Object.fromEntries(pendingSaves);
+  pendingSaves.clear();
+  const ok = await kvSetMany(batch);
+  flushing = false;
+  if (!ok) {
+    for (const [k, v] of Object.entries(batch)) if (!pendingSaves.has(k)) pendingSaves.set(k, v);
+    setSyncStatus('error');
+    clearTimeout(flushTimer);
+    flushTimer = setTimeout(flushSaves, 5000);
+    return;
+  }
+  if (pendingSaves.size) { clearTimeout(flushTimer); flushTimer = setTimeout(flushSaves, 300); }
+  else setSyncStatus('ok');
+}
+
+window.addEventListener('beforeunload', (e) => {
+  if (pendingSaves.size || flushing) { e.preventDefault(); e.returnValue = ''; }
+});
+
+function applyData(values) {
+  const fresh = {};
+  KV_KEYS.forEach(k => { if (values[k] != null) fresh[k] = values[k]; });
+  // Lo que todavía se está guardando es más nuevo que lo que vino del servidor
+  pendingSaves.forEach((v, k) => { fresh[k] = v; });
+  kvCache = fresh;
+  writeLocalCache();
+  parseData(kvCache);
+}
+
 async function loadState() {
-  const [r, h, g, rs, cj, fc, ct, pr, vt, ft] = await Promise.all([
-    kvGet('rooms-state'),
-    kvGet('history-log'),
-    kvGet('expenses-log'),
-    kvGet('reservations-log'),
-    kvGet('caja-log'),
-    kvGet('caja-fondos'),
-    kvGet('caja-cortes'),
-    kvGet('tienda-productos'),
-    kvGet('tienda-ventas'),
-    kvGet('tienda-fondo')
-  ]);
+  applyData(await kvGetAll());
+}
+
+function parseData(v) {
+  const r = v['rooms-state'], h = v['history-log'], g = v['expenses-log'], rs = v['reservations-log'],
+        cj = v['caja-log'], fc = v['caja-fondos'], ct = v['caja-cortes'], pr = v['tienda-productos'],
+        vt = v['tienda-ventas'], ft = v['tienda-fondo'];
   try { state = r ? JSON.parse(r) : {}; } catch { state = {}; }
   ROOMS.forEach(rm => {
     if (!state[rm.num]) state[rm.num] = { status: 'libre' };
@@ -838,42 +946,17 @@ async function loadState() {
   fondoTienda = Number(ft) || 0;
 }
 
-async function saveProductos() {
-  await kvSet('tienda-productos', JSON.stringify(productos_));
-}
-
-async function saveVentasTienda() {
-  await kvSet('tienda-ventas', JSON.stringify(ventasTienda_));
-}
-
-async function saveFondoTienda() {
-  await kvSet('tienda-fondo', String(fondoTienda));
-}
-
-async function saveCortes() {
-  await kvSet('caja-cortes', JSON.stringify(cortes_));
-}
-
-async function saveReservations() {
-  await kvSet('reservations-log', JSON.stringify(reservations_));
-}
-
-async function saveExpenses() {
-  await kvSet('expenses-log', JSON.stringify(expenses_));
-}
-
-async function saveState() {
-  await kvSet('rooms-state', JSON.stringify(state));
-}
-async function saveHistory() {
-  await kvSet('history-log', JSON.stringify(history_));
-}
-async function saveCaja() {
-  await kvSet('caja-log', JSON.stringify(caja_));
-}
-async function saveFondos() {
-  await kvSet('caja-fondos', JSON.stringify(fondosCaja));
-}
+// Los guardados ya no hacen esperar a la pantalla: se encolan y se envían en segundo plano.
+function saveProductos() { queueSave('tienda-productos', JSON.stringify(productos_)); }
+function saveVentasTienda() { queueSave('tienda-ventas', JSON.stringify(ventasTienda_)); }
+function saveFondoTienda() { queueSave('tienda-fondo', String(fondoTienda)); }
+function saveCortes() { queueSave('caja-cortes', JSON.stringify(cortes_)); }
+function saveReservations() { queueSave('reservations-log', JSON.stringify(reservations_)); }
+function saveExpenses() { queueSave('expenses-log', JSON.stringify(expenses_)); }
+function saveState() { queueSave('rooms-state', JSON.stringify(state)); }
+function saveHistory() { queueSave('history-log', JSON.stringify(history_)); }
+function saveCaja() { queueSave('caja-log', JSON.stringify(caja_)); }
+function saveFondos() { queueSave('caja-fondos', JSON.stringify(fondosCaja)); }
 
 function money(n){ return 'S/ ' + Number(n).toFixed(2); }
 
@@ -938,14 +1021,21 @@ function render() {
   document.getElementById('count-ocupado').textContent = ocupados;
   document.getElementById('count-limpieza').textContent = limpiezas;
   populateRoomSelect();
-  renderHistory();
-  renderGastos();
-  renderGastosAnalisis();
-  renderReporte();
-  renderReservas();
-  renderCaja();
   renderAlertas();
   renderTienda();
+  renderPanelActivo();
+}
+
+// Solo se dibuja la pestaña que está abierta (antes se redibujaban todas,
+// incluidos los gráficos, cada vez que se tocaba cualquier cosa).
+function renderPanelActivo() {
+  const activo = document.querySelector('.tab-btn.active');
+  const tab = activo ? activo.dataset.tab : 'reservas';
+  if (tab === 'reservas') renderReservas();
+  else if (tab === 'historial') renderHistory();
+  else if (tab === 'gastos') { renderGastos(); renderGastosAnalisis(); }
+  else if (tab === 'caja') renderCaja();
+  else if (tab === 'reporte') renderReporte();
 }
 
 function populateRoomSelect() {
@@ -1842,8 +1932,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
-    if (btn.dataset.tab === 'caja') renderCaja();
-    if (btn.dataset.tab === 'reporte') renderReporte();
+    renderPanelActivo();
   });
 });
 
@@ -2085,10 +2174,11 @@ async function attemptLogin(pw) {
   const hint = document.getElementById('lock-hint');
   hint.textContent = 'Verificando...';
   hint.className = 'hint';
-  const [passAdmin, passEmpleado] = await Promise.all([
-    getPassword('config:pass-admin', DEFAULT_ADMIN_PASS),
-    getPassword('config:pass-empleado', DEFAULT_EMPLEADO_PASS)
-  ]);
+  // Una sola llamada trae contraseñas + todos los datos; así no se descarga dos veces
+  const all = await kvGetAll();
+  prefetchedData = all;
+  const passAdmin = all['config:pass-admin'] || DEFAULT_ADMIN_PASS;
+  const passEmpleado = all['config:pass-empleado'] || DEFAULT_EMPLEADO_PASS;
   if (pw === passAdmin) {
     currentRole = 'admin';
   } else if (pw === passEmpleado) {
@@ -2133,9 +2223,21 @@ async function enterApp() {
   document.getElementById('lock-screen').style.display = 'none';
   document.getElementById('main-wrap').style.display = 'block';
   applyRoleUI();
-  await loadState();
-  render();
-  setInterval(renderAlertas, 60000);
+  if (prefetchedData) {
+    applyData(prefetchedData);
+    prefetchedData = null;
+    render();
+  } else {
+    // Recarga de página: mostrar al instante la copia local y luego actualizar
+    const local = readLocalCache();
+    if (Object.keys(local).length) { kvCache = local; parseData(local); render(); }
+    setSyncStatus('saving');
+    document.getElementById('sync-status').textContent = 'Actualizando…';
+    await loadState();
+    render();
+    setSyncStatus(pendingSaves.size ? 'saving' : 'ok');
+  }
+  if (!alertasTimer) alertasTimer = setInterval(renderAlertas, 60000);
 }
 
 document.getElementById('set-guardar-pass').addEventListener('click', async () => {
