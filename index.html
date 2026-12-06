@@ -294,7 +294,8 @@
   .row2{display:flex;gap:10px;}
   .row2 > .field{flex:1;}
   .dni-row{display:flex;gap:8px;}
-  .dni-row input{flex:1;}
+  .dni-row input{flex:1;min-width:0;}
+  .dni-row select{width:auto;max-width:130px;padding:9px 8px;border:1.5px solid var(--tag-border);border-radius:10px;font-family:'Inter';font-size:13.5px;background:#fff;}
   .btn{
     padding:10px 16px;border-radius:10px;border:none;font-family:'Inter';font-weight:600;
     font-size:14px;cursor:pointer;transition:opacity .15s ease;
@@ -622,8 +623,11 @@
     <p class="sub" id="ci-sub">Matrimonial · S/ 40 por noche</p>
 
     <div class="field">
-      <label>DNI del huésped</label>
+      <label>Documento del huésped</label>
       <div class="dni-row">
+        <select id="ci-tipo-doc" class="doc-tipo">
+          <option value="DNI">DNI</option><option value="CE">Carné de extranjería</option><option value="PASAPORTE">Pasaporte</option><option value="OTRO">Otro</option>
+        </select>
         <input type="text" id="ci-dni" maxlength="8" inputmode="numeric" placeholder="8 dígitos">
         <button class="btn btn-dni" id="ci-buscar-dni">Buscar</button>
       </div>
@@ -631,8 +635,13 @@
     </div>
 
     <div class="field">
-      <label>Nombre completo</label>
+      <label>Nombre completo del huésped</label>
       <input type="text" id="ci-nombre" placeholder="Nombre y apellidos">
+    </div>
+
+    <div class="field" id="ci-nac-row" style="display:none;">
+      <label>Nacionalidad</label>
+      <input type="text" id="ci-nacionalidad" placeholder="Ej: Argentina, Colombia, EE.UU.">
     </div>
 
     <div class="field">
@@ -1197,12 +1206,18 @@ function saveCaja() { queueSave('caja-log', JSON.stringify(caja_)); }
 let huespedesDir_ = {};
 function saveDir() { queueSave('huespedes-dir', JSON.stringify(huespedesDir_)); }
 // Directorio permanente de huéspedes: sobrevive a "Empezar de cero"
-function agregarADir(dni, nombre, estadiaId, checkin) {
-  if (!dni) return;
-  const e = huespedesDir_[dni] ? { ...huespedesDir_[dni], estadias: [...(huespedesDir_[dni].estadias || [])] } : { nombre, estadias: [], ultima: '' };
+function agregarADir(p, estadiaId, checkin) {
+  const key = personaKey(p);
+  if (!key) return;
+  const prev = huespedesDir_[key];
+  const e = prev ? { ...prev, estadias: [...(prev.estadias || [])] } : { nombre: p.nombre, estadias: [], ultima: '' };
   if (!e.estadias.includes(estadiaId)) e.estadias.push(estadiaId);
-  if (!e.ultima || String(checkin) > e.ultima) { e.ultima = String(checkin); if (nombre) e.nombre = nombre; }
-  huespedesDir_[dni] = e;
+  if (!e.ultima || String(checkin) > e.ultima) {
+    e.ultima = String(checkin);
+    if (p.nombre) e.nombre = p.nombre;
+    if (p.nacionalidad) e.nacionalidad = p.nacionalidad;
+  }
+  huespedesDir_[key] = e;
 }
 function saveFondos() { queueSave('caja-fondos', JSON.stringify(fondosCaja)); }
 
@@ -1938,9 +1953,7 @@ function prepararCheckin(rm, res) {
   pendingReservationId = res ? res.id : null;
   document.getElementById('ci-title').textContent = `Check-in Cuarto ${rm.num}`;
   document.getElementById('ci-sub').textContent = `${rm.type[0].toUpperCase()+rm.type.slice(1)} · ${money(DEFAULT_PRICE[rm.type])} por noche`;
-  document.getElementById('ci-dni').value = '';
-  document.getElementById('ci-dni-hint').textContent = '';
-  document.getElementById('ci-nombre').value = res ? res.nombre : '';
+  llenarPersona(titularRefs, { tipoDoc: 'DNI', dni: '', nombre: res ? res.nombre : '' });
   document.getElementById('ci-acompanantes').innerHTML = '';
   let noches = 1;
   if (res && res.salida && res.llegada) {
@@ -2003,8 +2016,8 @@ function abrirCheckout(rm) {
   const nights = calcNights(g.checkin);
   const pagado = pagadoDelHuesped(g), adel = Number(g.adelanto || 0);
   document.getElementById('co-summary').innerHTML = `
-    <b>${escapeHtml(g.nombre)}</b>${g.dni ? ' · DNI ' + g.dni : ''}<br>
-    ${(g.acompanantes||[]).map(a => `Acompañante: <b>${escapeHtml(a.nombre || '—')}</b>${a.dni ? ' · DNI ' + a.dni : ''}<br>`).join('')}
+    <b>${escapeHtml(g.nombre)}</b>${g.dni ? ' · ' + escapeHtml(docTexto(g)) : ''}<br>
+    ${(g.acompanantes||[]).map(a => `Acompañante: <b>${escapeHtml(a.nombre || '—')}</b>${a.dni ? ' · ' + escapeHtml(docTexto(a)) : ''}<br>`).join('')}
     Noches contratadas: <b>${g.noches || 1}</b> · transcurridas: <b>${nights}</b><br>
     Entrada: <b>${new Date(g.checkin).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'})}</b>
     ${pagado > 0 ? `<br>Ya pagó: <b>${money(pagado)}</b>` : ''}
@@ -2138,8 +2151,10 @@ document.getElementById('ci-noches').addEventListener('input', recomputeMontoPag
 function ahoraHora() { return new Date().toTimeString().slice(0,5); }
 
 document.getElementById('ci-confirmar').addEventListener('click', () => {
-  const nombre = document.getElementById('ci-nombre').value.trim();
+  const titular = leerPersona(titularRefs);
+  const nombre = titular.nombre;
   if (!nombre) { alert('Ingresa el nombre del huésped.'); return; }
+  if (titular.dni && !DOC_TIPOS[titular.tipoDoc].re.test(titular.dni)) { alert(DOC_TIPOS[titular.tipoDoc].msg); return; }
   const acompanantes = leerAcompanantes();
   if (acompanantes.some(a => !a.nombre)) { alert('Falta el nombre de un acompañante. Búscalo por DNI, escríbelo a mano o quítalo.'); return; }
   if (state[currentRoom.num].status !== 'libre') { alert(`El cuarto ${currentRoom.num} ya no está libre (otro equipo lo acaba de ocupar).`); closeModals(); render(); return; }
@@ -2154,7 +2169,9 @@ document.getElementById('ci-confirmar').addEventListener('click', () => {
     status: 'ocupado',
     guest: {
       nombre,
-      dni: document.getElementById('ci-dni').value.trim(),
+      tipoDoc: titular.tipoDoc,
+      dni: titular.dni,
+      nacionalidad: titular.nacionalidad || '',
       acompanantes,
       noches: parseInt(document.getElementById('ci-noches').value) || 1,
       precio: parseFloat(document.getElementById('ci-precio').value) || DEFAULT_PRICE[currentRoom.type],
@@ -2207,7 +2224,9 @@ document.getElementById('co-confirmar').addEventListener('click', () => {
     habitacion: currentRoom.num,
     tipo: currentRoom.type,
     huesped: g.nombre,
+    tipoDoc: g.tipoDoc || 'DNI',
     dni: g.dni,
+    nacionalidad: g.nacionalidad || '',
     acompanantes: g.acompanantes || [],
     checkin: g.checkin,
     checkout: checkoutIso,
@@ -2222,7 +2241,7 @@ document.getElementById('co-confirmar').addEventListener('click', () => {
     por: porQuien()
   };
   history_.push(registro);
-  [{ dni: g.dni, nombre: g.nombre }, ...(g.acompanantes || [])].forEach(p => agregarADir(p.dni, p.nombre, registro.id, g.checkin));
+  [{ tipoDoc: g.tipoDoc, dni: g.dni, nombre: g.nombre, nacionalidad: g.nacionalidad }, ...(g.acompanantes || [])].forEach(p => agregarADir(p, registro.id, g.checkin));
   saveDir();
   if (falta !== 0) {
     caja_.push({
@@ -2625,8 +2644,8 @@ document.getElementById('btn-exportar').addEventListener('click', () => {
     Cuarto: h.habitacion,
     Tipo: h.tipo || '',
     Huesped: h.huesped,
-    DNI: h.dni || '',
-    Acompanantes: (h.acompanantes || []).map(a => a.nombre + (a.dni ? ' (DNI ' + a.dni + ')' : '')).join(', '),
+    Documento: docTexto(h),
+    Acompanantes: (h.acompanantes || []).map(a => a.nombre + (a.dni ? ' (' + docTexto(a) + ')' : '')).join(', '),
     Entrada: new Date(h.checkin).toLocaleString('es-PE'),
     Salida: new Date(h.checkout).toLocaleString('es-PE'),
     Noches: h.noches,
@@ -2678,7 +2697,7 @@ document.getElementById('btn-exportar').addEventListener('click', () => {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cajaData), 'Caja');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ventasData), 'Tienda');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cortesData), 'Cortes');
-  const dirData = Object.entries(huespedesDir_).map(([dni, e]) => ({ DNI: dni, Nombre: e.nombre, Estadias: (e.estadias || []).length, Ultima: e.ultima ? new Date(e.ultima).toLocaleDateString('es-PE') : '' }));
+  const dirData = Object.entries(huespedesDir_).map(([dni, e]) => ({ Documento: dni.includes(':') ? dni.replace(':', ' ') : 'DNI ' + dni, Nombre: e.nombre, Nacionalidad: e.nacionalidad || '', Estadias: (e.estadias || []).length, Ultima: e.ultima ? new Date(e.ultima).toLocaleDateString('es-PE') : '' }));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dirData), 'Directorio');
   const fechaArchivo = new Date().toISOString().slice(0,10);
   XLSX.writeFile(wb, `respaldo-hospedaje-${fechaArchivo}.xlsx`);
@@ -2873,81 +2892,151 @@ document.getElementById('set-guardar-pass').addEventListener('click', async () =
   }
 });
 
-// Busca un DNI y llena el campo de nombre indicado (sirve para titular y acompañantes)
-// Busca un DNI: primero en tus propios registros (huésped frecuente, no gasta
-// consultas de la API) y si no está, en RENIEC.
-function buscarDniLocal(dni) {
+// ================== DOCUMENTOS (DNI y extranjeros) ==================
+const DOC_TIPOS = {
+  DNI:       { corto: 'DNI', re: /^\d{8}$/, msg: 'El DNI debe tener 8 dígitos.', ph: '8 dígitos', api: 'dni', num: true },
+  CE:        { corto: 'CE', re: /^[A-Z0-9]{6,12}$/, msg: 'El carné de extranjería tiene de 6 a 12 letras o números.', ph: 'N.º de carné', extranjero: true },
+  PASAPORTE: { corto: 'Pasaporte', re: /^[A-Z0-9]{5,15}$/, msg: 'El pasaporte tiene de 5 a 15 letras o números.', ph: 'N.º de pasaporte', extranjero: true },
+  OTRO:      { corto: 'Doc.', re: /^.{1,20}$/, msg: 'Escribe el número del documento.', ph: 'Número' }
+};
+const DOC_OPCIONES = '<option value="DNI">DNI</option><option value="CE">Carné de extranjería</option><option value="PASAPORTE">Pasaporte</option><option value="OTRO">Otro</option>';
+
+function docKey(tipo, num) {
+  num = String(num || '').trim().toUpperCase();
+  if (!num) return '';
+  return (!tipo || tipo === 'DNI') ? num : tipo + ':' + num;
+}
+function personaKey(p) { return p ? docKey(p.tipoDoc, p.dni) : ''; }
+function docTexto(p) {
+  if (!p || !p.dni) return '';
+  const t = DOC_TIPOS[p.tipoDoc || 'DNI'] || DOC_TIPOS.OTRO;
+  return t.corto + ' ' + p.dni + (p.nacionalidad ? ' · ' + p.nacionalidad : '');
+}
+
+// Ajusta el formulario según el tipo de documento elegido
+function aplicarTipoDoc(refs) {
+  const tipo = refs.tipo.value;
+  const t = DOC_TIPOS[tipo];
+  refs.num.placeholder = t.ph;
+  refs.num.maxLength = tipo === 'DNI' ? 8 : 20;
+  refs.num.inputMode = t.num ? 'numeric' : 'text';
+  refs.nacRow.style.display = t.extranjero ? '' : 'none';
+  refs.buscar.textContent = t.api ? 'Buscar' : 'Ver registros';
+  refs.hint.textContent = '';
+  refs.hint.className = 'hint';
+}
+
+function leerPersona(refs) {
+  const tipoDoc = refs.tipo.value;
+  const p = { tipoDoc, dni: refs.num.value.trim().toUpperCase(), nombre: refs.nombre.value.trim() };
+  if (DOC_TIPOS[tipoDoc].extranjero && refs.nac.value.trim()) p.nacionalidad = refs.nac.value.trim();
+  return p;
+}
+
+function llenarPersona(refs, p) {
+  refs.tipo.value = (p && p.tipoDoc) || 'DNI';
+  aplicarTipoDoc(refs);
+  refs.num.value = (p && p.dni) || '';
+  refs.nombre.value = (p && p.nombre) || '';
+  refs.nac.value = (p && p.nacionalidad) || '';
+}
+
+function conectarDoc(refs) {
+  refs.tipo.addEventListener('change', () => aplicarTipoDoc(refs));
+  refs.buscar.addEventListener('click', () => buscarDocEn(refs));
+  aplicarTipoDoc(refs);
+}
+
+// Busca primero en tus registros (huésped frecuente, no gasta consultas)
+// y si no está, en RENIEC (solo DNI).
+function buscarDniLocal(key) {
   const ids = new Set();
   const visitas = [];
-  const dir = huespedesDir_[dni];
+  let extra = {};
+  const dir = huespedesDir_[key];
   if (dir) {
     (dir.estadias || []).forEach(id => ids.add(id));
     if (dir.ultima) visitas.push({ nombre: dir.nombre, fecha: dir.ultima });
+    extra = { nacionalidad: dir.nacionalidad };
   }
   history_.forEach(h => {
-    const personas = [{ dni: h.dni, nombre: h.huesped }, ...(h.acompanantes || [])];
-    const p = personas.find(x => x.dni === dni);
+    const personas = [{ tipoDoc: h.tipoDoc, dni: h.dni, nombre: h.huesped, nacionalidad: h.nacionalidad }, ...(h.acompanantes || [])];
+    const p = personas.find(x => personaKey(x) === key);
     if (!p) return;
     ids.add(h.id);
     visitas.push({ nombre: p.nombre, fecha: h.checkin });
+    extra = { nacionalidad: p.nacionalidad || extra.nacionalidad };
   });
   let hospedadoEn = null, nombreActual = null;
   ROOMS.forEach(rm => {
     const s = state[rm.num];
     if (!s || s.status !== 'ocupado') return;
-    if (s.guest.dni === dni) { hospedadoEn = rm.num; nombreActual = s.guest.nombre; }
-    (s.guest.acompanantes || []).forEach(a => { if (a.dni === dni) { hospedadoEn = rm.num; nombreActual = a.nombre; } });
+    const g = s.guest;
+    if (personaKey(g) === key) { hospedadoEn = rm.num; nombreActual = g.nombre; }
+    (g.acompanantes || []).forEach(a => { if (personaKey(a) === key) { hospedadoEn = rm.num; nombreActual = a.nombre; } });
   });
   visitas.sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
   const nombre = nombreActual || (visitas[0] && visitas[0].nombre) || null;
-  return { nombre, visitas: ids.size, ultima: visitas[0] ? visitas[0].fecha : null, hospedadoEn };
+  return { nombre, visitas: ids.size, ultima: visitas[0] ? visitas[0].fecha : null, hospedadoEn, ...extra };
 }
 
-async function buscarDniEn(dniInput, nombreInput, hint) {
-  const dni = dniInput.value.trim();
+async function buscarDocEn(refs) {
+  const tipo = refs.tipo.value;
+  const t = DOC_TIPOS[tipo];
+  const num = refs.num.value.trim().toUpperCase();
+  refs.num.value = num;
+  const hint = refs.hint;
   hint.className = 'hint';
-  if (!/^\d{8}$/.test(dni)) {
-    hint.textContent = 'El DNI debe tener 8 dígitos.';
-    hint.className = 'hint err';
-    return;
-  }
-  const local = buscarDniLocal(dni);
+  if (!t.re.test(num)) { hint.textContent = t.msg; hint.className = 'hint err'; return; }
+
+  const local = buscarDniLocal(docKey(tipo, num));
   if (local.hospedadoEn && !(currentRoom && local.hospedadoEn === currentRoom.num)) {
     hint.textContent = `⚠️ Esta persona ya está hospedada en el cuarto ${local.hospedadoEn}.`;
     hint.className = 'hint err';
-    if (local.nombre) nombreInput.value = local.nombre;
+    if (local.nombre) refs.nombre.value = local.nombre;
     return;
   }
   if (local.nombre) {
-    nombreInput.value = local.nombre;
+    refs.nombre.value = local.nombre;
+    if (local.nacionalidad) refs.nac.value = local.nacionalidad;
     hint.textContent = local.visitas
       ? `⭐ Huésped frecuente · ${local.visitas} estadía(s), la última el ${new Date(local.ultima).toLocaleDateString('es-PE')}`
       : 'Encontrado en tus registros ✓';
     hint.className = 'hint ok';
     return;
   }
+  if (!t.api) {
+    hint.textContent = 'Primera visita. Escribe el nombre' + (t.extranjero ? ' y la nacionalidad.' : '.');
+    hint.className = 'hint';
+    return;
+  }
   hint.textContent = 'Buscando...';
   try {
-    const data = await apiGet({ action: 'dni', dni });
-    if (data.success) {
-      const nombreCompleto = [data.data.nombres, data.data.apellido_paterno, data.data.apellido_materno]
-        .filter(Boolean).join(' ') || data.data.nombre_completo;
-      nombreInput.value = nombreCompleto;
-      hint.textContent = 'Encontrado ✓ (primera visita)';
-      hint.className = 'hint ok';
-    } else {
-      hint.textContent = data.message || 'No se encontró el DNI. Escribe el nombre a mano.';
+    const data = await apiGet({ action: t.api, [t.api]: num });
+    if (!data.success) {
+      hint.textContent = data.message || 'No se encontró. Escribe el nombre a mano.';
       hint.className = 'hint err';
+      return;
     }
+    refs.nombre.value = [data.data.nombres, data.data.apellido_paterno, data.data.apellido_materno].filter(Boolean).join(' ') || data.data.nombre_completo;
+    hint.textContent = 'Encontrado ✓ (primera visita)';
+    hint.className = 'hint ok';
   } catch (err) {
     hint.textContent = 'No se pudo conectar al buscador. Escribe el nombre a mano.';
     hint.className = 'hint err';
   }
 }
 
-document.getElementById('ci-buscar-dni').addEventListener('click', () => {
-  buscarDniEn(document.getElementById('ci-dni'), document.getElementById('ci-nombre'), document.getElementById('ci-dni-hint'));
-});
+const titularRefs = {
+  tipo: document.getElementById('ci-tipo-doc'),
+  num: document.getElementById('ci-dni'),
+  buscar: document.getElementById('ci-buscar-dni'),
+  hint: document.getElementById('ci-dni-hint'),
+  nombre: document.getElementById('ci-nombre'),
+  nac: document.getElementById('ci-nacionalidad'),
+  nacRow: document.getElementById('ci-nac-row')
+};
+conectarDoc(titularRefs);
 
 // ---------- Acompañantes ----------
 function agregarAcompananteUI(datos) {
@@ -2957,20 +3046,26 @@ function agregarAcompananteUI(datos) {
   box.innerHTML = `
     <div class="acomp-head"><span class="acomp-titulo"></span><button type="button" class="icon-btn acomp-quitar">Quitar</button></div>
     <div class="dni-row">
-      <input type="text" class="acomp-dni" maxlength="8" inputmode="numeric" placeholder="DNI (8 dígitos)">
+      <select class="acomp-tipo">${DOC_OPCIONES}</select>
+      <input type="text" class="acomp-dni">
       <button type="button" class="btn btn-dni acomp-buscar">Buscar</button>
     </div>
     <p class="hint acomp-hint"></p>
     <input type="text" class="acomp-nombre" placeholder="Nombre y apellidos">
+    <div class="acomp-nac-row" style="margin-top:6px;"><input type="text" class="acomp-nac" placeholder="Nacionalidad"></div>
   `;
-  box.querySelector('.acomp-dni').value = (datos && datos.dni) || '';
-  box.querySelector('.acomp-nombre').value = (datos && datos.nombre) || '';
-  box.querySelector('.acomp-buscar').addEventListener('click', () =>
-    buscarDniEn(box.querySelector('.acomp-dni'), box.querySelector('.acomp-nombre'), box.querySelector('.acomp-hint')));
+  const refs = {
+    tipo: box.querySelector('.acomp-tipo'), num: box.querySelector('.acomp-dni'), buscar: box.querySelector('.acomp-buscar'),
+    hint: box.querySelector('.acomp-hint'), nombre: box.querySelector('.acomp-nombre'),
+    nac: box.querySelector('.acomp-nac'), nacRow: box.querySelector('.acomp-nac-row')
+  };
+  box._refs = refs;
+  conectarDoc(refs);
+  if (datos) llenarPersona(refs, datos);
   box.querySelector('.acomp-quitar').addEventListener('click', () => { box.remove(); numerarAcompanantes(); });
   cont.appendChild(box);
   numerarAcompanantes();
-  if (!datos) box.querySelector('.acomp-dni').focus();
+  if (!datos) refs.num.focus();
 }
 
 function numerarAcompanantes() {
@@ -2979,15 +3074,16 @@ function numerarAcompanantes() {
 
 function leerAcompanantes() {
   return [...document.querySelectorAll('#ci-acompanantes .acomp-box')]
-    .map(b => ({ dni: b.querySelector('.acomp-dni').value.trim(), nombre: b.querySelector('.acomp-nombre').value.trim() }))
+    .map(b => leerPersona(b._refs))
     .filter(a => a.nombre || a.dni);
 }
 
 function nombresAcompanantes(lista) {
-  return (lista || []).map(a => a.nombre || ('DNI ' + a.dni)).join(', ');
+  return (lista || []).map(a => a.nombre || docTexto(a)).join(', ');
 }
 
 document.getElementById('ci-agregar-acomp').addEventListener('click', () => agregarAcompananteUI());
+
 
 // ---------- Editar / reponer productos ----------
 let productoEditando = null;
