@@ -791,7 +791,7 @@
 
     <div style="height:1px;background:var(--tag-border);margin:22px 0 16px;"></div>
     <h2 style="font-size:18px;">Empezar de cero</h2>
-    <p class="sub" style="margin-bottom:10px;">Deja vacíos el historial, la caja, los gastos, los cortes, las reservas, las ventas de la tienda y los cuartos. Todo lo actual se guarda en hojas "Respaldo" dentro de tu Google Sheet. Se mantienen los productos (con su stock) y las contraseñas.</p>
+    <p class="sub" style="margin-bottom:10px;">Deja vacíos el historial, la caja, los gastos, los cortes, las reservas, las ventas de la tienda y los cuartos. Todo lo actual se guarda en hojas "Respaldo" dentro de tu Google Sheet. Se mantienen los productos (con su stock), las contraseñas y el directorio de huéspedes (la búsqueda por DNI sigue reconociendo a los clientes antiguos).</p>
     <div class="field">
       <label>Escribe EMPEZAR para confirmar</label>
       <input type="text" id="set-reset-confirm" autocomplete="off" placeholder="EMPEZAR">
@@ -929,9 +929,9 @@ const BACKEND_URL = 'https://script.google.com/macros/s/AKfycbxu8o_1735BRjpMuEz4
 //   avisa y se juntan los dos cambios (no se borra ninguno).
 // - Cada 40 segundos se traen los cambios hechos desde otros equipos.
 const KV_KEYS = ['rooms-state','history-log','expenses-log','reservations-log','caja-log',
-  'caja-fondos','caja-cortes','tienda-productos','tienda-ventas','tienda-fondo'];
+  'caja-fondos','caja-cortes','tienda-productos','tienda-ventas','tienda-fondo','huespedes-dir'];
 const ARRAY_KEYS = ['history-log','expenses-log','reservations-log','caja-log','caja-cortes','tienda-productos','tienda-ventas'];
-const MAP_KEYS = ['rooms-state','caja-fondos'];
+const MAP_KEYS = ['rooms-state','caja-fondos','huespedes-dir'];
 const LOCAL_CACHE_KEY = 'hospedaje-cache-v2';
 const SYNC_EVERY_MS = 40000;
 let sessionToken = null;
@@ -1179,6 +1179,7 @@ function parseData(v) {
   productos_ = safeParse(pr, []);
   ventasTienda_ = safeParse(vt, []);
   fondoTienda = Number(ft) || 0;
+  huespedesDir_ = safeParse(v['huespedes-dir'], {});
   // Registros antiguos sin id: se les da uno fijo (igual en todos los equipos)
   [history_, expenses_, reservations_, cortes_, caja_].forEach(arr => arr.forEach(r => { if (r && !r.id) r.id = recId(r); }));
 }
@@ -1193,6 +1194,16 @@ function saveExpenses() { queueSave('expenses-log', JSON.stringify(expenses_)); 
 function saveState() { queueSave('rooms-state', JSON.stringify(state)); }
 function saveHistory() { queueSave('history-log', JSON.stringify(history_)); }
 function saveCaja() { queueSave('caja-log', JSON.stringify(caja_)); }
+let huespedesDir_ = {};
+function saveDir() { queueSave('huespedes-dir', JSON.stringify(huespedesDir_)); }
+// Directorio permanente de huéspedes: sobrevive a "Empezar de cero"
+function agregarADir(dni, nombre, estadiaId, checkin) {
+  if (!dni) return;
+  const e = huespedesDir_[dni] ? { ...huespedesDir_[dni], estadias: [...(huespedesDir_[dni].estadias || [])] } : { nombre, estadias: [], ultima: '' };
+  if (!e.estadias.includes(estadiaId)) e.estadias.push(estadiaId);
+  if (!e.ultima || String(checkin) > e.ultima) { e.ultima = String(checkin); if (nombre) e.nombre = nombre; }
+  huespedesDir_[dni] = e;
+}
 function saveFondos() { queueSave('caja-fondos', JSON.stringify(fondosCaja)); }
 
 function money(n){ return 'S/ ' + Number(n).toFixed(2); }
@@ -2211,6 +2222,8 @@ document.getElementById('co-confirmar').addEventListener('click', () => {
     por: porQuien()
   };
   history_.push(registro);
+  [{ dni: g.dni, nombre: g.nombre }, ...(g.acompanantes || [])].forEach(p => agregarADir(p.dni, p.nombre, registro.id, g.checkin));
+  saveDir();
   if (falta !== 0) {
     caja_.push({
       id: stayId + '-salida',
@@ -2665,6 +2678,8 @@ document.getElementById('btn-exportar').addEventListener('click', () => {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cajaData), 'Caja');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ventasData), 'Tienda');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cortesData), 'Cortes');
+  const dirData = Object.entries(huespedesDir_).map(([dni, e]) => ({ DNI: dni, Nombre: e.nombre, Estadias: (e.estadias || []).length, Ultima: e.ultima ? new Date(e.ultima).toLocaleDateString('es-PE') : '' }));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dirData), 'Directorio');
   const fechaArchivo = new Date().toISOString().slice(0,10);
   XLSX.writeFile(wb, `respaldo-hospedaje-${fechaArchivo}.xlsx`);
 });
@@ -2862,10 +2877,19 @@ document.getElementById('set-guardar-pass').addEventListener('click', async () =
 // Busca un DNI: primero en tus propios registros (huésped frecuente, no gasta
 // consultas de la API) y si no está, en RENIEC.
 function buscarDniLocal(dni) {
+  const ids = new Set();
   const visitas = [];
+  const dir = huespedesDir_[dni];
+  if (dir) {
+    (dir.estadias || []).forEach(id => ids.add(id));
+    if (dir.ultima) visitas.push({ nombre: dir.nombre, fecha: dir.ultima });
+  }
   history_.forEach(h => {
-    if (h.dni === dni) visitas.push({ nombre: h.huesped, fecha: h.checkin });
-    (h.acompanantes || []).forEach(a => { if (a.dni === dni) visitas.push({ nombre: a.nombre, fecha: h.checkin }); });
+    const personas = [{ dni: h.dni, nombre: h.huesped }, ...(h.acompanantes || [])];
+    const p = personas.find(x => x.dni === dni);
+    if (!p) return;
+    ids.add(h.id);
+    visitas.push({ nombre: p.nombre, fecha: h.checkin });
   });
   let hospedadoEn = null, nombreActual = null;
   ROOMS.forEach(rm => {
@@ -2876,7 +2900,7 @@ function buscarDniLocal(dni) {
   });
   visitas.sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
   const nombre = nombreActual || (visitas[0] && visitas[0].nombre) || null;
-  return { nombre, visitas: visitas.length, ultima: visitas[0] ? visitas[0].fecha : null, hospedadoEn };
+  return { nombre, visitas: ids.size, ultima: visitas[0] ? visitas[0].fecha : null, hospedadoEn };
 }
 
 async function buscarDniEn(dniInput, nombreInput, hint) {
