@@ -788,6 +788,16 @@
     </div>
     <p class="hint" id="set-pass-hint">Ambas contraseñas dan acceso al sistema; la de administrador además desbloquea esta Configuración y "Cancelar registro sin cobro".</p>
     <button class="btn btn-primary" id="set-guardar-pass">Guardar contraseñas</button>
+
+    <div style="height:1px;background:var(--tag-border);margin:22px 0 16px;"></div>
+    <h2 style="font-size:18px;">Empezar de cero</h2>
+    <p class="sub" style="margin-bottom:10px;">Deja vacíos el historial, la caja, los gastos, los cortes, las reservas, las ventas de la tienda y los cuartos. Todo lo actual se guarda en hojas "Respaldo" dentro de tu Google Sheet. Se mantienen los productos (con su stock) y las contraseñas.</p>
+    <div class="field">
+      <label>Escribe EMPEZAR para confirmar</label>
+      <input type="text" id="set-reset-confirm" autocomplete="off" placeholder="EMPEZAR">
+    </div>
+    <p class="hint" id="set-reset-hint"></p>
+    <button class="btn btn-danger" id="set-reset" style="margin-top:0;">Empezar de cero</button>
   </div>
 </div>
 
@@ -1041,8 +1051,20 @@ function merge3(key, baseStr, localStr, remoteStr) {
 }
 
 // ---------- Aplicar datos recibidos ----------
+// Si el administrador hizo "Empezar de cero", se descarta lo guardado en este equipo
+function empezoDeCero(values) {
+  return values && values['data-epoch'] != null && values['data-epoch'] !== baseValues['data-epoch'] && Object.keys(baseValues).length > 0;
+}
+function descartarDatosLocales() {
+  pendingSaves.clear();
+  kvCache = {};
+  baseValues = {};
+  writeLocalCache();
+}
+
 function applyRemote(values) {
   // values: solo las llaves que cambiaron en el servidor
+  if (values && values['data-epoch'] != null) baseValues['data-epoch'] = values['data-epoch'];
   Object.entries(values || {}).forEach(([k, remote]) => {
     if (!KV_KEYS.includes(k)) return;
     if (pendingSaves.has(k)) {
@@ -1064,8 +1086,13 @@ function knownHashes() {
 }
 
 async function loadState() {
-  const data = await apiGet({ action: 'getAll', known: JSON.stringify(knownHashes()) });
+  let data = await apiGet({ action: 'getAll', known: JSON.stringify(knownHashes()) });
   if (!data || !data.success) throw new Error((data && data.message) || 'No se pudo cargar');
+  if (empezoDeCero(data.values)) {
+    descartarDatosLocales();
+    data = await apiGet({ action: 'getAll', known: '{}' });
+    if (!data || !data.success) throw new Error('No se pudo cargar');
+  }
   applyRemote(data.values);
 }
 
@@ -2647,6 +2674,8 @@ document.getElementById('btn-settings').addEventListener('click', () => {
   document.getElementById('set-pass-admin').value = '';
   document.getElementById('set-pass-empleado').value = '';
   const hint = document.getElementById('set-pass-hint');
+  document.getElementById('set-reset-confirm').value = '';
+  document.getElementById('set-reset-hint').textContent = '';
   hint.textContent = 'Deja en blanco la que no quieras cambiar. Las contraseñas se guardan cifradas en el servidor; por seguridad no se muestran las actuales.';
   hint.className = 'hint';
   document.getElementById('overlay-settings').classList.add('show');
@@ -2749,7 +2778,7 @@ async function enterApp() {
     // Recién entró: el login ya trajo todos los datos
     const vals = prefetchedData;
     prefetchedData = null;
-    if (!hayCache) { kvCache = {}; baseValues = {}; }
+    if (!hayCache || empezoDeCero(vals)) descartarDatosLocales();
     applyRemote(vals);
     render();
   } else {
@@ -2764,6 +2793,38 @@ async function enterApp() {
   if (!alertasTimer) alertasTimer = setInterval(renderAlertas, 60000);
   if (!syncTimer) syncTimer = setInterval(syncDesdeServidor, SYNC_EVERY_MS);
 }
+
+document.getElementById('set-reset').addEventListener('click', async () => {
+  const hint = document.getElementById('set-reset-hint');
+  if (document.getElementById('set-reset-confirm').value.trim().toUpperCase() !== 'EMPEZAR') {
+    hint.textContent = 'Escribe EMPEZAR en el cuadro para confirmar.';
+    hint.className = 'hint err';
+    return;
+  }
+  const ocupados = ROOMS.filter(rm => state[rm.num].status === 'ocupado').map(rm => rm.num);
+  if (ocupados.length && !confirm(`Ojo: hay huéspedes en los cuartos ${ocupados.join(', ')}. También se borrarán del sistema (quedan en el respaldo). ¿Continuar?`)) return;
+  if (!confirm('¿Seguro? El sistema quedará vacío. Lo actual queda guardado en hojas "Respaldo" de tu Google Sheet.')) return;
+  const btn = document.getElementById('set-reset');
+  btn.disabled = true; btn.textContent = 'Guardando respaldo y empezando de cero...';
+  hint.textContent = ''; hint.className = 'hint';
+  try {
+    if (pendingSaves.size) { await flushSaves(); }
+    const data = await apiPost({ action: 'empezarDeCero' });
+    if (!data || !data.success) throw new Error((data && data.message) || 'No se pudo');
+    descartarDatosLocales();
+    const fresh = await apiGet({ action: 'getAll', known: '{}' });
+    applyRemote(fresh.values);
+    render();
+    document.getElementById('set-reset-confirm').value = '';
+    hint.textContent = 'Listo ✓ Sistema en cero. Respaldo: ' + (data.respaldos || []).join(', ');
+    hint.className = 'hint ok';
+  } catch (err) {
+    if (!sessionToken) return;
+    hint.textContent = 'No se pudo completar: ' + err.message;
+    hint.className = 'hint err';
+  }
+  btn.disabled = false; btn.textContent = 'Empezar de cero';
+});
 
 document.getElementById('set-guardar-pass').addEventListener('click', async () => {
   const admin = document.getElementById('set-pass-admin').value.trim();
