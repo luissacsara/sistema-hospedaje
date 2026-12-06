@@ -348,6 +348,11 @@
   .acomp-box input{width:100%;padding:9px 11px;border:1.5px solid var(--tag-border);border-radius:9px;font-family:'Inter';font-size:14px;}
   .acomp-box .hint{margin:0 0 6px;}
   .room-acomp{margin:2px 0 0 6px;font-size:12px;color:var(--ink-soft);}
+  .co-extra{border:1.5px solid var(--tag-border);border-radius:10px;padding:10px 12px;margin-top:12px;background:#fff;}
+  .co-extra summary{cursor:pointer;font-weight:600;font-size:14px;}
+  .co-extra[open] summary{margin-bottom:10px;}
+  tr.res-vencida td{color:var(--ink-soft);background:#F6E4DF;}
+  .tag-mini{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:10px;background:var(--danger);color:#fff;margin-left:4px;}
   .sync-status{margin-left:12px;font-size:12px;font-weight:600;}
   .sync-status.ok{color:var(--libre);}
   .sync-status.saving{color:var(--ink-soft);}
@@ -360,6 +365,7 @@
   <div class="lock-box">
     <h1>Sistema de Hospedaje</h1>
     <p>Ingresa tu contraseña para continuar</p>
+    <input type="text" id="lock-usuario" placeholder="Tu nombre (opcional)" autocomplete="off">
     <input type="password" id="lock-password" placeholder="Contraseña" autocomplete="off">
     <button class="btn btn-primary" id="lock-entrar">Entrar</button>
     <p class="hint err" id="lock-hint" style="margin-top:10px;"></p>
@@ -435,6 +441,13 @@
           <label>Adelanto (S/)</label>
           <input type="number" id="rs-adelanto" min="0" step="1" placeholder="0">
         </div>
+        <div class="field">
+          <label>Adelanto pagado con</label>
+          <select id="rs-metodo">
+            <option value="Efectivo">Efectivo</option>
+            <option value="Yape">Yape</option>
+          </select>
+        </div>
       </div>
       <div class="row2">
         <div class="field">
@@ -450,7 +463,7 @@
         <label>Notas</label>
         <input type="text" id="rs-notas" placeholder="Opcional">
       </div>
-      <p class="hint">La reserva queda guardada en la lista. Cuando llegue la fecha, toca el cuadro del cuarto (dirá "Reservado") para hacer el check-in directo.</p>
+      <p class="hint">El adelanto entra a la caja el día que lo recibes y se descuenta solo al hacer el check-in. Si no pones fecha de salida se toma 1 noche. El sistema no deja reservar el mismo cuarto en fechas que se cruzan.</p>
       <button class="btn btn-primary" id="rs-agregar" style="margin-bottom:16px;">Guardar reserva</button>
       <div id="reservas-tabla"></div>
     </div>
@@ -644,6 +657,8 @@
       <input type="datetime-local" id="ci-entrada">
     </div>
 
+    <div class="summary-box" id="ci-adelanto-info" style="display:none;background:var(--reservado-bg);"></div>
+
     <div class="field">
       <label>¿El huésped ya pagó?</label>
       <select id="ci-ya-pago">
@@ -690,7 +705,7 @@
         <input type="number" id="co-precio" min="0" step="1">
       </div>
       <div class="field">
-        <label>Total a cobrar (S/)</label>
+        <label>Total de la estadía (S/)</label>
         <input type="number" id="co-total" min="0" step="1">
       </div>
     </div>
@@ -707,9 +722,52 @@
         </select>
       </div>
     </div>
-    <p class="hint">Si se quedó más noches de las pagadas o hubo descuento, ajusta el total aquí.</p>
+    <div class="summary-box" id="co-cuenta" style="background:var(--ocupado-bg);"></div>
+    <p class="hint">El total se calcula con las noches contratadas o las transcurridas (la mayor). Ajústalo si hubo descuento.</p>
 
     <button class="btn btn-primary" id="co-confirmar">Confirmar salida (check-out)</button>
+
+    <details class="co-extra">
+      <summary>Extender estadía</summary>
+      <div class="row2">
+        <div class="field">
+          <label>Noches adicionales</label>
+          <input type="number" id="ext-noches" min="1" value="1">
+        </div>
+        <div class="field">
+          <label>¿Paga ahora?</label>
+          <select id="ext-paga">
+            <option value="si">Sí, paga ahora</option>
+            <option value="no">No, paga al salir</option>
+          </select>
+        </div>
+      </div>
+      <div class="row2" id="ext-pago-row">
+        <div class="field">
+          <label>Monto (S/)</label>
+          <input type="number" id="ext-monto" min="0" step="1">
+        </div>
+        <div class="field">
+          <label>Tipo de pago</label>
+          <select id="ext-metodo">
+            <option value="Efectivo">Efectivo</option>
+            <option value="Yape">Yape</option>
+          </select>
+        </div>
+      </div>
+      <button class="btn btn-secondary" id="ext-confirmar" style="width:100%;">Extender estadía</button>
+    </details>
+
+    <details class="co-extra">
+      <summary>Cambiar de cuarto</summary>
+      <div class="field">
+        <label>Mover a</label>
+        <select id="cambio-destino"></select>
+      </div>
+      <p class="hint">El cuarto actual pasa a limpieza. Los pagos y noches se mantienen.</p>
+      <button class="btn btn-secondary" id="cambio-confirmar" style="width:100%;">Mover huésped</button>
+    </details>
+
     <button class="btn btn-danger" id="co-cancelar" data-admin-only>Cancelar registro (sin cobro)</button>
   </div>
 </div>
@@ -721,12 +779,12 @@
     <h2>Configuración</h2>
     <p class="sub">Contraseñas de acceso</p>
     <div class="field">
-      <label>Contraseña de administrador</label>
-      <input type="text" id="set-pass-admin" placeholder="Contraseña admin">
+      <label>Nueva contraseña de administrador</label>
+      <input type="password" id="set-pass-admin" placeholder="Dejar en blanco para no cambiar" autocomplete="new-password">
     </div>
     <div class="field">
-      <label>Contraseña de empleados</label>
-      <input type="text" id="set-pass-empleado" placeholder="Contraseña empleados">
+      <label>Nueva contraseña de empleados</label>
+      <input type="password" id="set-pass-empleado" placeholder="Dejar en blanco para no cambiar" autocomplete="new-password">
     </div>
     <p class="hint" id="set-pass-hint">Ambas contraseñas dan acceso al sistema; la de administrador además desbloquea esta Configuración y "Cancelar registro sin cobro".</p>
     <button class="btn btn-primary" id="set-guardar-pass">Guardar contraseñas</button>
@@ -768,6 +826,58 @@
   </div>
 </div>
 
+<!-- MODAL EDITAR PRODUCTO -->
+<div class="overlay" id="overlay-producto">
+  <div class="modal modal-wrap">
+    <button class="modal-close" data-close>&times;</button>
+    <h2>Editar producto</h2>
+    <p class="sub" id="pe-sub"></p>
+    <div class="field">
+      <label>Nombre</label>
+      <input type="text" id="pe-nombre">
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label>Precio de venta (S/)</label>
+        <input type="number" id="pe-precio" min="0" step="0.5">
+      </div>
+      <div class="field">
+        <label>Costo de compra (S/)</label>
+        <input type="number" id="pe-costo" min="0" step="0.5">
+      </div>
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label>Stock actual</label>
+        <input type="text" id="pe-stock-actual" disabled>
+      </div>
+      <div class="field">
+        <label>Unidades que llegan</label>
+        <input type="number" id="pe-reponer" min="0" step="1" placeholder="0">
+      </div>
+    </div>
+    <div class="field">
+      <label style="display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:13.5px;color:var(--ink);">
+        <input type="checkbox" id="pe-gasto" style="width:auto;"> Registrar la compra como gasto (Insumos)
+      </label>
+    </div>
+    <div class="row2" id="pe-gasto-row" style="display:none;">
+      <div class="field">
+        <label>Monto de la compra (S/)</label>
+        <input type="number" id="pe-gasto-monto" min="0" step="0.5">
+      </div>
+      <div class="field">
+        <label>Pagado con</label>
+        <select id="pe-gasto-metodo">
+          <option value="Efectivo">Efectivo</option>
+          <option value="Yape">Yape</option>
+        </select>
+      </div>
+    </div>
+    <button class="btn btn-primary" id="pe-guardar">Guardar cambios</button>
+  </div>
+</div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-datalabels/2.2.0/chartjs-plugin-datalabels.min.js"></script>
@@ -796,166 +906,254 @@ let ventasTienda_ = [];
 let fondoTienda = 0;
 let currentRoom = null;
 let currentRole = null;
-let pendingReservationIndex = null;
+let pendingReservationId = null;
 let chartCategorias = null;
 let chartSemanas = null;
-const DEFAULT_ADMIN_PASS = 'admin2026';
-const DEFAULT_EMPLEADO_PASS = 'hospedaje2026';
-
 // URL de tu Apps Script (unico backend: DNI + almacenamiento de datos)
 const BACKEND_URL = 'https://script.google.com/macros/s/AKfycbxu8o_1735BRjpMuEz4Cg4Nw9sJgzbyHxd2D04PAhEjZBECcSQ46zibtHEQxEQqIB7F/exec';
 
-// --- Reemplazo de window.storage: guarda/lee "llave-valor" en tu Google Sheet ---
-async function kvGet(key) {
-  try {
-    const res = await fetch(BACKEND_URL + '?action=get&key=' + encodeURIComponent(key));
-    const data = await res.json();
-    return (data && data.success && data.value != null && data.value !== '') ? data.value : null;
-  } catch (err) {
-    return null;
-  }
-}
-
-async function kvSet(key, value) {
-  try {
-    const res = await fetch(BACKEND_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'set', key: key, value: value })
-    });
-    const data = await res.json();
-    return !!(data && data.success);
-  } catch (err) {
-    return false;
-  }
-}
-
-// ================== OPTIMIZACIÓN DE VELOCIDAD ==================
-// 1) Todo se descarga en UNA sola llamada (action=getAll) en vez de 12.
-// 2) Copia local (localStorage): al recargar, la pantalla aparece al instante
-//    y luego se actualiza con lo que hay en el Google Sheet.
-// 3) Guardado en segundo plano: la pantalla se actualiza de inmediato y los
-//    cambios se envían juntos (action=setMany). Si falla, se reintenta solo.
-// Si tu Apps Script todavía no tiene getAll/setMany, se usa el método antiguo.
+// ================== CONEXIÓN CON EL SERVIDOR ==================
+// - El login se revisa en el servidor y devuelve un token de sesión.
+// - Todo se descarga en UNA llamada y solo lo que cambió (huellas/hashes).
+// - Los guardados van en segundo plano. Si otro equipo guardó antes, el servidor
+//   avisa y se juntan los dos cambios (no se borra ninguno).
+// - Cada 40 segundos se traen los cambios hechos desde otros equipos.
 const KV_KEYS = ['rooms-state','history-log','expenses-log','reservations-log','caja-log',
   'caja-fondos','caja-cortes','tienda-productos','tienda-ventas','tienda-fondo'];
-const PASS_KEYS = ['config:pass-admin','config:pass-empleado'];
-const LOCAL_CACHE_KEY = 'hospedaje-cache-v1';
-let kvCache = {};
+const ARRAY_KEYS = ['history-log','expenses-log','reservations-log','caja-log','caja-cortes','tienda-productos','tienda-ventas'];
+const MAP_KEYS = ['rooms-state','caja-fondos'];
+const LOCAL_CACHE_KEY = 'hospedaje-cache-v2';
+const SYNC_EVERY_MS = 40000;
+let sessionToken = null;
+let currentUser = '';
+let kvCache = {};       // lo que el sistema tiene ahora (incluye cambios sin enviar)
+let baseValues = {};    // lo último confirmado por el servidor
 let prefetchedData = null;
 let alertasTimer = null;
+let syncTimer = null;
 const pendingSaves = new Map();
 let flushTimer = null;
 let flushing = false;
 
+function hashStr(str) {
+  str = str == null ? '' : String(str);
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+function uid(prefix) { return (prefix || 'x') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function porQuien() { return currentUser ? `${currentUser} (${currentRole === 'admin' ? 'admin' : 'empleado'})` : (currentRole === 'admin' ? 'Administrador' : 'Empleado'); }
+function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
 function readLocalCache() {
-  try { return JSON.parse(localStorage.getItem(LOCAL_CACHE_KEY)) || {}; } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem(LOCAL_CACHE_KEY)) || null; } catch { return null; }
 }
 function writeLocalCache() {
-  try { localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(kvCache)); } catch {}
+  try { localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify({ kv: kvCache, base: baseValues })); } catch {}
 }
 
-async function kvGetAll() {
-  try {
-    const res = await fetch(BACKEND_URL + '?action=getAll');
-    const data = await res.json();
-    if (data && data.success && data.values) return data.values;
-  } catch (err) {}
-  // Método antiguo (una llamada por llave) si el backend aún no tiene getAll
-  const keys = [...KV_KEYS, ...PASS_KEYS];
-  const vals = await Promise.all(keys.map(kvGet));
-  const out = {};
-  keys.forEach((k, i) => { if (vals[i] != null) out[k] = vals[i]; });
-  return out;
+function sesionVencida(msg) {
+  sessionStorage.removeItem('hospedaje-token');
+  sessionToken = null;
+  currentRole = null;
+  document.getElementById('main-wrap').style.display = 'none';
+  document.getElementById('lock-screen').style.display = 'flex';
+  const hint = document.getElementById('lock-hint');
+  hint.textContent = msg || 'Tu sesión venció. Vuelve a entrar (los cambios pendientes se enviarán al entrar).';
+  hint.className = 'hint err';
 }
 
-async function kvSetMany(values) {
-  try {
-    const res = await fetch(BACKEND_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'setMany', values })
-    });
-    const data = await res.json();
-    if (data && data.success) return true;
-  } catch (err) {
-    return false; // sin conexión: se reintentará
+async function apiGet(params) {
+  const qs = Object.entries({ ...params, token: sessionToken }).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+  const res = await fetch(BACKEND_URL + '?' + qs);
+  const data = await res.json();
+  if (data && data.auth === false) { sesionVencida(); throw new Error('auth'); }
+  return data;
+}
+async function apiPost(body) {
+  const res = await fetch(BACKEND_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ ...body, token: sessionToken })
+  });
+  const data = await res.json();
+  if (data && data.auth === false) { sesionVencida(); throw new Error('auth'); }
+  return data;
+}
+
+// ---------- Fusión de cambios (cuando dos equipos guardan casi a la vez) ----------
+function recId(r) { return (r && r.id) ? String(r.id) : 'h' + hashStr(JSON.stringify(r)); }
+function safeParse(str, def) { try { return str ? JSON.parse(str) : def; } catch { return def; } }
+
+function merge3(key, baseStr, localStr, remoteStr) {
+  baseStr = baseStr || ''; localStr = localStr || ''; remoteStr = remoteStr || '';
+  if (localStr === baseStr) return remoteStr;
+  if (remoteStr === baseStr) return localStr;
+  // Ojo: aunque local y remoto sean iguales, pueden ser dos cambios distintos
+  // (p. ej. ambos vendieron 1 agua: 14→13 y 14→13 deben dar 12), así que se fusiona igual.
+  if (key === 'tienda-fondo') {
+    const n = x => Number(x) || 0;
+    return String(Math.round((n(remoteStr) + n(localStr) - n(baseStr)) * 100) / 100);
   }
-  // El backend respondió pero no conoce setMany: guardar una por una
-  const results = await Promise.all(Object.entries(values).map(([k, v]) => kvSet(k, v)));
-  return results.every(Boolean);
+  if (MAP_KEYS.includes(key)) {
+    const b = safeParse(baseStr, {}), l = safeParse(localStr, {}), r = safeParse(remoteStr, {});
+    const out = { ...r };
+    new Set([...Object.keys(b), ...Object.keys(l)]).forEach(p => {
+      if (JSON.stringify(b[p]) === JSON.stringify(l[p])) return; // no lo cambié yo
+      if (l[p] === undefined) delete out[p]; else out[p] = l[p];
+    });
+    return JSON.stringify(out);
+  }
+  if (ARRAY_KEYS.includes(key)) {
+    const b = safeParse(baseStr, []), l = safeParse(localStr, []), r = safeParse(remoteStr, []);
+    const bMap = new Map(b.map(x => [recId(x), x]));
+    const lIds = new Set(l.map(recId));
+    const removed = new Set([...bMap.keys()].filter(id => !lIds.has(id)));
+    const changed = new Map(), added = [];
+    l.forEach(x => {
+      const id = recId(x);
+      if (!bMap.has(id)) added.push(x);
+      else if (JSON.stringify(bMap.get(id)) !== JSON.stringify(x)) changed.set(id, x);
+    });
+    const out = r.filter(x => !removed.has(recId(x))).map(x => {
+      const id = recId(x);
+      if (!changed.has(id)) return x;
+      const mine = { ...changed.get(id) };
+      // Stock de productos: se suman las ventas de ambos equipos
+      if (key === 'tienda-productos' && mine.stock != null && x.stock != null) {
+        const base = bMap.get(id);
+        mine.stock = Math.max(0, Number(x.stock) + (Number(mine.stock) - Number(base.stock || 0)));
+      }
+      return mine;
+    });
+    const outIds = new Set(out.map(recId));
+    added.forEach(x => { if (!outIds.has(recId(x))) out.push(x); });
+    return JSON.stringify(out);
+  }
+  return localStr; // por defecto gana el cambio local
 }
 
-function setSyncStatus(st) {
+// ---------- Aplicar datos recibidos ----------
+function applyRemote(values) {
+  // values: solo las llaves que cambiaron en el servidor
+  Object.entries(values || {}).forEach(([k, remote]) => {
+    if (!KV_KEYS.includes(k)) return;
+    if (pendingSaves.has(k)) {
+      pendingSaves.set(k, merge3(k, baseValues[k], pendingSaves.get(k), remote));
+      kvCache[k] = pendingSaves.get(k);
+    } else {
+      kvCache[k] = remote;
+    }
+    baseValues[k] = remote;
+  });
+  writeLocalCache();
+  parseData(kvCache);
+}
+
+function knownHashes() {
+  const h = {};
+  Object.entries(baseValues).forEach(([k, v]) => { h[k] = hashStr(v); });
+  return h;
+}
+
+async function loadState() {
+  const data = await apiGet({ action: 'getAll', known: JSON.stringify(knownHashes()) });
+  if (!data || !data.success) throw new Error((data && data.message) || 'No se pudo cargar');
+  applyRemote(data.values);
+}
+
+function algunModalAbierto() { return !!document.querySelector('.overlay.show'); }
+
+async function syncDesdeServidor() {
+  if (!sessionToken || document.hidden || flushing || pendingSaves.size || algunModalAbierto()) return;
+  try {
+    const before = JSON.stringify(kvCache);
+    await loadState();
+    if (JSON.stringify(kvCache) !== before) render();
+  } catch (err) {}
+}
+
+// ---------- Guardado en segundo plano ----------
+function setSyncStatus(st, txt) {
   const el = document.getElementById('sync-status');
   if (!el) return;
   el.className = 'sync-status ' + st;
-  el.textContent = st === 'saving' ? 'Guardando…' : st === 'error' ? 'Sin conexión — reintentando' : 'Guardado ✓';
+  el.textContent = txt || (st === 'saving' ? 'Guardando…' : st === 'error' ? 'Sin conexión — reintentando' : 'Guardado ✓');
 }
 
 function queueSave(key, value) {
   kvCache[key] = value;
-  writeLocalCache();
   pendingSaves.set(key, value);
+  writeLocalCache();
   setSyncStatus('saving');
   clearTimeout(flushTimer);
   flushTimer = setTimeout(flushSaves, 300);
 }
 
+function programarFlush(ms) { clearTimeout(flushTimer); flushTimer = setTimeout(flushSaves, ms); }
+
 async function flushSaves() {
-  if (flushing) { clearTimeout(flushTimer); flushTimer = setTimeout(flushSaves, 300); return; }
+  if (!sessionToken) return;
+  if (flushing) { programarFlush(300); return; }
   if (!pendingSaves.size) return;
   flushing = true;
   const batch = Object.fromEntries(pendingSaves);
   pendingSaves.clear();
-  const ok = await kvSetMany(batch);
+  const expect = {};
+  Object.keys(batch).forEach(k => { expect[k] = hashStr(baseValues[k] || ''); });
+  let data = null;
+  try { data = await apiPost({ action: 'setMany', values: batch, expect }); } catch (err) {}
   flushing = false;
-  if (!ok) {
-    for (const [k, v] of Object.entries(batch)) if (!pendingSaves.has(k)) pendingSaves.set(k, v);
-    setSyncStatus('error');
-    clearTimeout(flushTimer);
-    flushTimer = setTimeout(flushSaves, 5000);
+
+  if (data && data.success) {
+    Object.entries(batch).forEach(([k, v]) => { baseValues[k] = v; });
+    writeLocalCache();
+    if (pendingSaves.size) programarFlush(300); else setSyncStatus('ok');
     return;
   }
-  if (pendingSaves.size) { clearTimeout(flushTimer); flushTimer = setTimeout(flushSaves, 300); }
-  else setSyncStatus('ok');
+  // Devolver a la cola lo que no se guardó (sin pisar cambios más nuevos)
+  Object.entries(batch).forEach(([k, v]) => { if (!pendingSaves.has(k)) pendingSaves.set(k, v); });
+  if (data && data.conflict) {
+    applyRemote(data.values); // junta lo del otro equipo con lo mío
+    render();
+    setSyncStatus('saving', 'Juntando cambios de otro equipo…');
+    programarFlush(200);
+    return;
+  }
+  if (!sessionToken) return; // sesión vencida: se reintenta al volver a entrar
+  setSyncStatus('error');
+  programarFlush(5000);
 }
 
 window.addEventListener('beforeunload', (e) => {
   if (pendingSaves.size || flushing) { e.preventDefault(); e.returnValue = ''; }
 });
-
-function applyData(values) {
-  const fresh = {};
-  KV_KEYS.forEach(k => { if (values[k] != null) fresh[k] = values[k]; });
-  // Lo que todavía se está guardando es más nuevo que lo que vino del servidor
-  pendingSaves.forEach((v, k) => { fresh[k] = v; });
-  kvCache = fresh;
-  writeLocalCache();
-  parseData(kvCache);
-}
-
-async function loadState() {
-  applyData(await kvGetAll());
-}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncDesdeServidor(); });
 
 function parseData(v) {
   const r = v['rooms-state'], h = v['history-log'], g = v['expenses-log'], rs = v['reservations-log'],
         cj = v['caja-log'], fc = v['caja-fondos'], ct = v['caja-cortes'], pr = v['tienda-productos'],
         vt = v['tienda-ventas'], ft = v['tienda-fondo'];
-  try { state = r ? JSON.parse(r) : {}; } catch { state = {}; }
-  ROOMS.forEach(rm => {
-    if (!state[rm.num]) state[rm.num] = { status: 'libre' };
-  });
-  try { history_ = h ? JSON.parse(h) : []; } catch { history_ = []; }
-  try { expenses_ = g ? JSON.parse(g) : []; } catch { expenses_ = []; }
-  try { reservations_ = rs ? JSON.parse(rs) : []; } catch { reservations_ = []; }
-  try { caja_ = cj ? JSON.parse(cj) : []; } catch { caja_ = []; }
-  try { fondosCaja = fc ? JSON.parse(fc) : {}; } catch { fondosCaja = {}; }
-  try { cortes_ = ct ? JSON.parse(ct) : []; } catch { cortes_ = []; }
-  try { productos_ = pr ? JSON.parse(pr) : []; } catch { productos_ = []; }
-  try { ventasTienda_ = vt ? JSON.parse(vt) : []; } catch { ventasTienda_ = []; }
+  state = safeParse(r, {});
+  ROOMS.forEach(rm => { if (!state[rm.num]) state[rm.num] = { status: 'libre' }; });
+  history_ = safeParse(h, []);
+  expenses_ = safeParse(g, []);
+  reservations_ = safeParse(rs, []);
+  caja_ = safeParse(cj, []);
+  fondosCaja = safeParse(fc, {});
+  cortes_ = safeParse(ct, []);
+  productos_ = safeParse(pr, []);
+  ventasTienda_ = safeParse(vt, []);
   fondoTienda = Number(ft) || 0;
+  // Registros antiguos sin id: se les da uno fijo (igual en todos los equipos)
+  [history_, expenses_, reservations_, cortes_, caja_].forEach(arr => arr.forEach(r => { if (r && !r.id) r.id = recId(r); }));
 }
 
 // Los guardados ya no hacen esperar a la pantalla: se encolan y se envían en segundo plano.
@@ -1285,28 +1483,29 @@ function renderGastos() {
     el.innerHTML = '<p class="empty-hist">Todavía no hay gastos registrados.</p>';
     return;
   }
-  const rows = [...expenses_].map((g, idx) => `
+  const rows = [...expenses_].map(g => `
     <tr>
       <td>${new Date(g.fecha + 'T00:00:00').toLocaleDateString('es-PE',{dateStyle:'short'})}</td>
-      <td>${g.descripcion}</td>
+      <td>${escapeHtml(g.descripcion)}</td>
       <td>${g.categoria}</td>
       <td>${g.metodo || 'Efectivo'}</td>
       <td>${money(g.monto)}</td>
-      <td><button class="icon-btn" data-idx="${idx}" onclick="eliminarGasto(${idx})">Eliminar</button></td>
+      <td style="font-size:12px;color:var(--ink-soft);">${escapeHtml(g.por || '')}</td>
+      <td><button class="icon-btn" onclick="eliminarGasto('${g.id}')">Eliminar</button></td>
     </tr>
   `).reverse().join('');
   el.innerHTML = `
     <table>
-      <thead><tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th>Método</th><th>Monto</th><th></th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th>Método</th><th>Monto</th><th>Registró</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
   `;
 }
 
-async function eliminarGasto(idx) {
+function eliminarGasto(id) {
   if (!confirm('¿Eliminar este gasto?')) return;
-  expenses_.splice(idx, 1);
-  await saveExpenses();
+  expenses_ = expenses_.filter(g => g.id !== id);
+  saveExpenses();
   renderGastos();
   renderGastosAnalisis();
   renderReporte();
@@ -1318,6 +1517,22 @@ function monthKey(dateIso) {
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
 }
 
+let chartOcupacion = null;
+function nochesPorFecha() {
+  // Cuenta cuántos cuartos estuvieron ocupados cada noche (estadías terminadas + en curso)
+  const mapa = {};
+  const sumar = (checkin, noches) => {
+    const ini = dateOnlyLocal(checkin);
+    for (let i = 0; i < Math.max(1, noches || 1); i++) {
+      const d = sumarDias(ini, i);
+      mapa[d] = (mapa[d] || 0) + 1;
+    }
+  };
+  history_.forEach(h => sumar(h.checkin, h.noches));
+  ROOMS.forEach(rm => { const s = state[rm.num]; if (s && s.status === 'ocupado') sumar(s.guest.checkin, Math.max(s.guest.noches || 1, calcNights(s.guest.checkin))); });
+  return mapa;
+}
+
 function renderReporte() {
   const input = document.getElementById('rp-mes');
   if (!input) return;
@@ -1326,27 +1541,83 @@ function renderReporte() {
     input.value = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0');
   }
   const mes = input.value;
+  const [anio, m] = mes.split('-').map(Number);
+  const diasMes = new Date(anio, m, 0).getDate();
 
   const ingresosMes = caja_.filter(c => (c.fecha || '').slice(0,7) === mes);
   const gastosMes = expenses_.filter(g => (g.fecha || '').slice(0,7) === mes);
+  const ventasMes = ventasTienda_.filter(v => (v.fecha || '').slice(0,7) === mes);
 
-  const totalIngresos = ingresosMes.reduce((s,c) => s + Number(c.monto), 0);
+  const totalHosp = ingresosMes.reduce((s,c) => s + Number(c.monto), 0);
   const totalYape = ingresosMes.filter(c => c.metodo === 'Yape').reduce((s,c) => s + Number(c.monto), 0);
   const totalEfectivo = ingresosMes.filter(c => c.metodo === 'Efectivo').reduce((s,c) => s + Number(c.monto), 0);
+  const tiendaVentas = ventasMes.reduce((s,v) => s + Number(v.total), 0);
+  const tiendaGanancia = ventasMes.reduce((s,v) => s + Number(v.ganancia), 0);
   const totalGastos = gastosMes.reduce((s,g) => s + Number(g.monto), 0);
-  const neto = totalIngresos - totalGastos;
+  const neto = totalHosp + tiendaVentas - totalGastos;
+
+  // Indicadores hoteleros
+  const mapa = nochesPorFecha();
+  const dias = [];
+  let nochesVendidas = 0;
+  const porDiaSemana = [0,0,0,0,0,0,0], diasSemanaCuenta = [0,0,0,0,0,0,0];
+  for (let d = 1; d <= diasMes; d++) {
+    const f = mes + '-' + String(d).padStart(2,'0');
+    const n = mapa[f] || 0;
+    dias.push(n);
+    nochesVendidas += n;
+    const dw = new Date(f + 'T12:00:00').getDay();
+    porDiaSemana[dw] += n; diasSemanaCuenta[dw] += 1;
+  }
+  const capacidad = ROOMS.length * diasMes;
+  const ocupacion = capacidad ? nochesVendidas / capacidad * 100 : 0;
+  const adr = nochesVendidas ? totalHosp / nochesVendidas : 0;
+  const revpar = capacidad ? totalHosp / capacidad : 0;
+  const nombresDia = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+  const promedios = porDiaSemana.map((n,i) => diasSemanaCuenta[i] ? n / diasSemanaCuenta[i] : 0);
+  const ranking = promedios.map((v,i) => [i,v]).sort((a,b) => b[1]-a[1]);
+  const estadias = history_.filter(h => (dateOnlyLocal(h.checkout) || '').slice(0,7) === mes).length;
 
   const resultado = document.getElementById('reporte-resultado');
   resultado.innerHTML = `
+    <p class="sub" style="margin:14px 0 6px;font-weight:600;color:var(--ink);">Dinero</p>
     <div class="report-grid">
-      <div class="report-card pos"><div class="label">Ingresos</div><div class="value">${money(totalIngresos)}</div></div>
+      <div class="report-card pos"><div class="label">Ingresos hospedaje</div><div class="value">${money(totalHosp)}</div></div>
       <div class="report-card"><div class="label">Efectivo</div><div class="value">${money(totalEfectivo)}</div></div>
       <div class="report-card"><div class="label">Yape</div><div class="value">${money(totalYape)}</div></div>
+      <div class="report-card pos"><div class="label">Ventas tienda</div><div class="value">${money(tiendaVentas)}</div></div>
+      <div class="report-card"><div class="label">Ganancia tienda</div><div class="value">${money(tiendaGanancia)}</div></div>
       <div class="report-card neg"><div class="label">Gastos</div><div class="value">${money(totalGastos)}</div></div>
       <div class="report-card ${neto >= 0 ? 'pos' : 'neg'}"><div class="label">Neto</div><div class="value">${money(neto)}</div></div>
     </div>
-    <p class="hint">${ingresosMes.length} cobro(s) recibido(s) y ${gastosMes.length} gasto(s) en este mes. Los ingresos se cuentan en el mes en que realmente se cobraron (entrada o salida), no en el mes del check-out.</p>
+    <p class="hint">Neto = hospedaje + ventas de tienda − gastos. Para que sea exacto, registra las compras de mercadería como gasto (puedes hacerlo al reponer stock).</p>
+
+    <p class="sub" style="margin:18px 0 6px;font-weight:600;color:var(--ink);">Indicadores</p>
+    <div class="report-grid">
+      <div class="report-card"><div class="label">Ocupación</div><div class="value">${ocupacion.toFixed(0)}%</div></div>
+      <div class="report-card"><div class="label">Noches vendidas</div><div class="value">${nochesVendidas} / ${capacidad}</div></div>
+      <div class="report-card"><div class="label">Tarifa promedio (ADR)</div><div class="value">${money(adr)}</div></div>
+      <div class="report-card"><div class="label">Ingreso por cuarto disp. (RevPAR)</div><div class="value">${money(revpar)}</div></div>
+      <div class="report-card"><div class="label">Estadías cerradas</div><div class="value">${estadias}</div></div>
+    </div>
+    <p class="hint">Días más llenos (promedio de cuartos ocupados): ${ranking.slice(0,3).map(([i,v]) => `<b>${nombresDia[i]}</b> ${v.toFixed(1)}`).join(' · ')}. Más flojo: <b>${nombresDia[ranking[6][0]]}</b> ${ranking[6][1].toFixed(1)}.</p>
+    <div class="chart-box" style="margin-top:10px;">
+      <p class="hint" style="margin-bottom:8px;">Cuartos ocupados por noche</p>
+      <canvas id="chart-ocupacion" height="200"></canvas>
+    </div>
+    <p class="hint" style="margin-top:10px;">${ingresosMes.length} cobro(s), ${ventasMes.length} venta(s) de tienda y ${gastosMes.length} gasto(s) en este mes. Los ingresos se cuentan en el mes en que se cobraron.</p>
   `;
+
+  if (typeof Chart === 'undefined') return;
+  if (chartOcupacion) chartOcupacion.destroy();
+  chartOcupacion = new Chart(document.getElementById('chart-ocupacion'), {
+    type: 'bar',
+    data: { labels: dias.map((_, i) => String(i + 1)), datasets: [{ data: dias, backgroundColor: '#2F6F8F', borderRadius: 4, maxBarThickness: 18 }] },
+    options: {
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + c.parsed.y + ' de ' + ROOMS.length + ' cuartos' } } },
+      scales: { y: { beginAtZero: true, max: ROOMS.length, ticks: { stepSize: 2 } }, x: { grid: { display: false } } }
+    }
+  });
 }
 
 function inicioDelPeriodoActual() {
@@ -1412,7 +1683,8 @@ function renderTienda() {
       <div class="report-card ${stockBajo ? 'neg' : ''}"><div class="label">Productos con poco stock</div><div class="value">${stockBajo}</div></div>
     `;
   }
-  document.getElementById('tn-fondo').value = fondoTienda || '';
+  const inFondo = document.getElementById('tn-fondo');
+  if (document.activeElement !== inFondo) inFondo.value = fondoTienda || '';
 
   vacio.style.display = productos_.length ? 'none' : 'block';
   renderProductGrids();
@@ -1424,7 +1696,7 @@ function renderTienda() {
     listaAdmin.innerHTML = productos_.length ? productos_.map(p => `
       <div class="prod-item-row">
         <span>${p.nombre} · venta ${money(p.precio)}${p.costo ? ' · costo ' + money(p.costo) : ''}${p.stock != null ? ' · stock ' + p.stock : ''}</span>
-        <button class="icon-btn" onclick="eliminarProducto('${p.id}')">Eliminar</button>
+        <span><button class="icon-btn" style="color:var(--reservado);" onclick="abrirEditarProducto('${p.id}')">Editar / reponer</button> &nbsp;·&nbsp; <button class="icon-btn" onclick="eliminarProducto('${p.id}')">Eliminar</button></span>
       </div>
     `).join('') : '<p class="empty-hist">No has agregado productos todavía.</p>';
   }
@@ -1545,7 +1817,8 @@ function renderCaja() {
   const desde = inicioDelPeriodoActual();
   const ultimoCorte = cortes_.length ? cortes_[cortes_.length - 1] : null;
   const fondo = ultimoCorte ? Number(ultimoCorte.fondoSiguiente || 0) : (Number(fondosCaja['actual']) || 0);
-  document.getElementById('cj-fondo').value = fondo || '';
+  const inFondoCaja = document.getElementById('cj-fondo');
+  if (document.activeElement !== inFondoCaja) inFondoCaja.value = fondo || '';
 
   elInfo.textContent = ultimoCorte
     ? `Turno actual: desde el último corte (${new Date(ultimoCorte.timestamp).toLocaleString('es-PE',{dateStyle:'medium',timeStyle:'short'})}) hasta ahora.`
@@ -1556,20 +1829,26 @@ function renderCaja() {
   const saldoYape = ingYape - egYape;
 
   const movimientos = [
-    ...ingresosP.map(c => ({ hora: c.hora || '', concepto: c.concepto, metodo: c.metodo, monto: c.monto, tipo: 'ingreso' })),
-    ...gastosP.map(g => ({ hora: '', concepto: g.descripcion, metodo: g.metodo || 'Efectivo', monto: g.monto, tipo: 'egreso' }))
-  ].sort((a,b) => (a.hora || '').localeCompare(b.hora || ''));
+    ...ingresosP.map(c => ({ orden: c.fecha + ' ' + (c.hora || '00:00'), concepto: c.concepto, metodo: c.metodo, monto: Math.abs(Number(c.monto)), tipo: Number(c.monto) >= 0 ? 'ingreso' : 'egreso', por: c.por })),
+    ...gastosP.map(g => ({ orden: g.fecha + ' 12:00', concepto: g.descripcion, metodo: g.metodo || 'Efectivo', monto: Number(g.monto), tipo: 'egreso', por: g.por }))
+  ].sort((a,b) => a.orden.localeCompare(b.orden));
 
   const filas = movimientos.length ? movimientos.map(m => `
     <tr>
-      <td>${m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}</td>
-      <td>${m.concepto}</td>
+      <td>${m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}<br><span style="font-size:11px;color:var(--ink-soft);">${new Date(m.orden.replace(' ', 'T')).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'})}</span></td>
+      <td>${escapeHtml(m.concepto)}</td>
       <td>${m.metodo}</td>
       <td style="color:${m.tipo === 'ingreso' ? 'var(--libre)' : 'var(--danger)'};font-weight:600;">
         ${m.tipo === 'ingreso' ? '+' : '-'} ${money(m.monto)}
       </td>
+      <td style="font-size:12px;color:var(--ink-soft);">${escapeHtml(m.por || '')}</td>
     </tr>
-  `).join('') : '<tr><td colspan="4" class="empty-hist">Sin movimientos en este turno todavía.</td></tr>';
+  `).join('') : '<tr><td colspan="5" class="empty-hist">Sin movimientos en este turno todavía.</td></tr>';
+
+  // Ventas de la tienda en este turno (su efectivo va al fondo de la tienda, no a esta caja)
+  const ventasTurno = ventasTienda_.filter(v => { const t = new Date(v.fecha + 'T' + (v.hora || '00:00')); return t > desde; });
+  const tiendaEf = ventasTurno.filter(v => v.metodo === 'Efectivo').reduce((s,v) => s + Number(v.total), 0);
+  const tiendaYape = ventasTurno.filter(v => v.metodo === 'Yape').reduce((s,v) => s + Number(v.total), 0);
 
   const el = document.getElementById('caja-resultado');
   el.innerHTML = `
@@ -1579,10 +1858,12 @@ function renderCaja() {
       <div class="report-card"><div class="label">Fondo para vueltos</div><div class="value">${money(fondo)}</div></div>
       <div class="report-card pos"><div class="label">Ingresos efectivo</div><div class="value">${money(ingEfectivo)}</div></div>
       <div class="report-card neg"><div class="label">Egresos efectivo</div><div class="value">${money(egEfectivo)}</div></div>
+      <div class="report-card"><div class="label">Tienda efectivo (fondo tienda)</div><div class="value">${money(tiendaEf)}</div></div>
+      <div class="report-card"><div class="label">Tienda Yape</div><div class="value">${money(tiendaYape)}</div></div>
     </div>
-    <p class="hint">Efectivo en caja = fondo para vueltos + ingresos en efectivo − egresos en efectivo, desde tu último corte hasta ahora.</p>
+    <p class="hint">Efectivo en caja = fondo para vueltos + ingresos en efectivo − egresos en efectivo, desde tu último corte hasta ahora. Las ventas de la tienda se muestran aparte porque su efectivo va al fondo de la tienda.</p>
     <table>
-      <thead><tr><th>Movimiento</th><th>Concepto</th><th>Método</th><th>Monto</th></tr></thead>
+      <thead><tr><th>Movimiento</th><th>Concepto</th><th>Método</th><th>Monto</th><th>Registró</th></tr></thead>
       <tbody>${filas}</tbody>
     </table>
   `;
@@ -1597,49 +1878,72 @@ function renderCaja() {
         <td>${money(c.ingEfectivo)}</td>
         <td>${money(c.egEfectivo)}</td>
         <td><b>${money(c.saldoFinal)}</b></td>
+        <td style="font-size:12px;color:var(--ink-soft);">${escapeHtml(c.por || '')}</td>
       </tr>
     `).join('');
     elHist.innerHTML = `
       <table>
-        <thead><tr><th>Corte realizado</th><th>Ingresos efectivo</th><th>Egresos efectivo</th><th>Efectivo final</th></tr></thead>
+        <thead><tr><th>Corte realizado</th><th>Ingresos efectivo</th><th>Egresos efectivo</th><th>Efectivo final</th><th>Registró</th></tr></thead>
         <tbody>${filasCortes}</tbody>
       </table>
     `;
   }
 }
 
+function reservaDeHoy(num) {
+  const hoy = todayLocalStr();
+  return reservations_.find(r => r.cuarto === num && r.llegada === hoy) || null;
+}
+
+function prepararCheckin(rm, res) {
+  currentRoom = rm;
+  pendingReservationId = res ? res.id : null;
+  document.getElementById('ci-title').textContent = `Check-in Cuarto ${rm.num}`;
+  document.getElementById('ci-sub').textContent = `${rm.type[0].toUpperCase()+rm.type.slice(1)} · ${money(DEFAULT_PRICE[rm.type])} por noche`;
+  document.getElementById('ci-dni').value = '';
+  document.getElementById('ci-dni-hint').textContent = '';
+  document.getElementById('ci-nombre').value = res ? res.nombre : '';
+  document.getElementById('ci-acompanantes').innerHTML = '';
+  let noches = 1;
+  if (res && res.salida && res.llegada) {
+    noches = Math.max(1, Math.round((new Date(res.salida + 'T12:00:00') - new Date(res.llegada + 'T12:00:00')) / 86400000));
+  }
+  document.getElementById('ci-noches').value = noches;
+  document.getElementById('ci-precio').value = DEFAULT_PRICE[rm.type];
+  let notas = '';
+  if (res) {
+    notas = res.notas || '';
+    if (res.telefono) notas += (notas ? ' · ' : '') + `Tel: ${res.telefono}`;
+  }
+  document.getElementById('ci-notas').value = notas;
+  const info = document.getElementById('ci-adelanto-info');
+  if (res && Number(res.adelanto) > 0) {
+    info.style.display = '';
+    info.innerHTML = `Reserva de <b>${escapeHtml(res.nombre)}</b> con adelanto de <b>${money(res.adelanto)}</b> (ya está en la caja). Se descuenta del total.`;
+  } else {
+    info.style.display = 'none';
+  }
+  document.getElementById('ci-ya-pago').value = 'si';
+  document.getElementById('ci-tipo-pago').value = 'Efectivo';
+  document.getElementById('ci-pago-detalle').style.display = '';
+  recomputeMontoPagado();
+  const now = new Date();
+  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+  document.getElementById('ci-entrada').value = now.toISOString().slice(0,16);
+  document.getElementById('overlay-checkin').classList.add('show');
+}
+
+function adelantoPendienteCheckin() {
+  if (!pendingReservationId) return 0;
+  const r = reservations_.find(x => x.id === pendingReservationId);
+  return r ? Number(r.adelanto) || 0 : 0;
+}
+
 function openRoom(rm) {
   currentRoom = rm;
   const s = state[rm.num];
   if (s.status === 'libre') {
-    const todayStr = todayLocalStr();
-    const resIdx = reservations_.findIndex(r => r.cuarto === rm.num && r.llegada === todayStr);
-    const res = resIdx >= 0 ? reservations_[resIdx] : null;
-
-    document.getElementById('ci-title').textContent = `Check-in Cuarto ${rm.num}`;
-    document.getElementById('ci-sub').textContent = `${rm.type[0].toUpperCase()+rm.type.slice(1)} · ${money(DEFAULT_PRICE[rm.type])} por noche`;
-    document.getElementById('ci-dni').value = '';
-    document.getElementById('ci-dni-hint').textContent = '';
-    document.getElementById('ci-nombre').value = res ? res.nombre : '';
-    document.getElementById('ci-acompanantes').innerHTML = '';
-    document.getElementById('ci-noches').value = 1;
-    document.getElementById('ci-precio').value = DEFAULT_PRICE[rm.type];
-    let notasIniciales = '';
-    if (res) {
-      notasIniciales = res.notas || '';
-      if (res.telefono) notasIniciales += (notasIniciales ? ' · ' : '') + `Tel: ${res.telefono}`;
-      if (res.adelanto) notasIniciales += (notasIniciales ? ' · ' : '') + `Adelanto ya pagado: S/ ${res.adelanto}`;
-    }
-    document.getElementById('ci-notas').value = notasIniciales;
-    pendingReservationIndex = resIdx >= 0 ? resIdx : null;
-    document.getElementById('ci-ya-pago').value = 'si';
-    document.getElementById('ci-tipo-pago').value = 'Efectivo';
-    document.getElementById('ci-monto-pagado').value = DEFAULT_PRICE[rm.type];
-    document.getElementById('ci-pago-detalle').style.display = '';
-    const now = new Date();
-    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-    document.getElementById('ci-entrada').value = now.toISOString().slice(0,16);
-    document.getElementById('overlay-checkin').classList.add('show');
+    prepararCheckin(rm, reservaDeHoy(rm.num));
   } else if (s.status === 'limpieza') {
     if (confirm(`¿Marcar el cuarto ${rm.num} como limpio y disponible?`)) {
       state[rm.num] = { status: 'libre' };
@@ -1647,27 +1951,51 @@ function openRoom(rm) {
       render();
     }
   } else {
-    const g = s.guest;
-    document.getElementById('co-title').textContent = `Cuarto ${rm.num}`;
-    document.getElementById('co-sub').textContent = `${rm.type[0].toUpperCase()+rm.type.slice(1)}`;
-    const nights = calcNights(g.checkin);
-    document.getElementById('co-summary').innerHTML = `
-      <b>${g.nombre}</b>${g.dni ? ' · DNI ' + g.dni : ''}<br>
-      ${(g.acompanantes||[]).map(a => `Acompañante: <b>${a.nombre || '—'}</b>${a.dni ? ' · DNI ' + a.dni : ''}<br>`).join('')}
-      Noches contratadas: <b>${g.noches || 1}</b><br>
-      Entrada: <b>${new Date(g.checkin).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'})}</b><br>
-      Noches transcurridas: <b>${nights}</b>
-      ${g.pagoAlEntrar ? `<br><b>Ya pagó S/ ${g.montoPagado} al entrar (${g.tipoPago})</b>` : '<br><b>Pendiente de pago</b>'}
-      ${g.notas ? '<br>Notas: ' + g.notas : ''}
-    `;
-    document.getElementById('co-precio').value = g.precio;
-    document.getElementById('co-total').value = g.pagoAlEntrar ? g.montoPagado : (nights * g.precio).toFixed(2);
-    const now = new Date();
-    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-    document.getElementById('co-salida').value = now.toISOString().slice(0,16);
-    document.getElementById('co-pago').value = g.tipoPago || 'Efectivo';
-    document.getElementById('overlay-checkout').classList.add('show');
+    abrirCheckout(rm);
   }
+}
+
+function pagadoDelHuesped(g) { return Number(g.montoPagado || 0); }
+
+function abrirCheckout(rm) {
+  currentRoom = rm;
+  const g = state[rm.num].guest;
+  document.getElementById('co-title').textContent = `Cuarto ${rm.num}`;
+  document.getElementById('co-sub').textContent = `${rm.type[0].toUpperCase()+rm.type.slice(1)}`;
+  const nights = calcNights(g.checkin);
+  const pagado = pagadoDelHuesped(g), adel = Number(g.adelanto || 0);
+  document.getElementById('co-summary').innerHTML = `
+    <b>${escapeHtml(g.nombre)}</b>${g.dni ? ' · DNI ' + g.dni : ''}<br>
+    ${(g.acompanantes||[]).map(a => `Acompañante: <b>${escapeHtml(a.nombre || '—')}</b>${a.dni ? ' · DNI ' + a.dni : ''}<br>`).join('')}
+    Noches contratadas: <b>${g.noches || 1}</b> · transcurridas: <b>${nights}</b><br>
+    Entrada: <b>${new Date(g.checkin).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'})}</b>
+    ${pagado > 0 ? `<br>Ya pagó: <b>${money(pagado)}</b>` : ''}
+    ${adel > 0 ? `<br>Adelanto de reserva: <b>${money(adel)}</b>` : ''}
+    ${(g.cambios||[]).length ? `<br>Cambió de cuarto: ${g.cambios.map(c => c.de + ' → ' + c.a).join(', ')}` : ''}
+    ${g.por ? `<br>Registró: ${escapeHtml(g.por)}` : ''}
+    ${g.notas ? '<br>Notas: ' + escapeHtml(g.notas) : ''}
+  `;
+  document.getElementById('co-precio').value = g.precio;
+  const now = new Date();
+  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+  document.getElementById('co-salida').value = now.toISOString().slice(0,16);
+  document.getElementById('co-pago').value = g.tipoPago || 'Efectivo';
+  recomputeCheckoutTotal();
+
+  // Extender
+  document.getElementById('ext-noches').value = 1;
+  document.getElementById('ext-paga').value = 'si';
+  document.getElementById('ext-pago-row').style.display = '';
+  document.getElementById('ext-monto').value = Number(g.precio).toFixed(2);
+  document.getElementById('ext-metodo').value = g.tipoPago || 'Efectivo';
+  // Cambiar de cuarto
+  const sel = document.getElementById('cambio-destino');
+  const libres = ROOMS.filter(x => state[x.num].status === 'libre');
+  sel.innerHTML = libres.length
+    ? libres.map(x => `<option value="${x.num}">${x.num} (${x.type})${reservaDeHoy(x.num) ? ' — tiene reserva hoy' : ''}</option>`).join('')
+    : '<option value="">No hay cuartos libres</option>';
+  document.querySelectorAll('#overlay-checkout details').forEach(d => d.open = false);
+  document.getElementById('overlay-checkout').classList.add('show');
 }
 
 function calcNights(checkinIso, checkoutDate) {
@@ -1728,20 +2056,35 @@ function renderAlertas() {
 
 function closeModals() {
   document.querySelectorAll('.overlay').forEach(o => o.classList.remove('show'));
-  pendingReservationIndex = null;
+  pendingReservationId = null;
 }
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModals));
 document.querySelectorAll('.overlay').forEach(o => o.addEventListener('click', e => { if (e.target === o) closeModals(); }));
 
 function recomputeCheckoutTotal() {
+  if (!currentRoom || !state[currentRoom.num] || !state[currentRoom.num].guest) return;
   const g = state[currentRoom.num].guest;
   const salida = document.getElementById('co-salida').value;
-  const nights = calcNights(g.checkin, salida ? new Date(salida) : null);
+  const nights = Math.max(g.noches || 1, calcNights(g.checkin, salida ? new Date(salida) : null));
   const precio = parseFloat(document.getElementById('co-precio').value) || 0;
   document.getElementById('co-total').value = (nights * precio).toFixed(2);
+  actualizarCuentaCheckout();
+}
+function actualizarCuentaCheckout() {
+  if (!currentRoom || !state[currentRoom.num] || !state[currentRoom.num].guest) return;
+  const g = state[currentRoom.num].guest;
+  const total = parseFloat(document.getElementById('co-total').value) || 0;
+  const pagado = pagadoDelHuesped(g), adel = Number(g.adelanto || 0);
+  const falta = total - pagado - adel;
+  document.getElementById('co-cuenta').innerHTML =
+    `Total ${money(total)}${pagado ? ' − pagado ' + money(pagado) : ''}${adel ? ' − adelanto ' + money(adel) : ''}<br>` +
+    (falta > 0 ? `<b style="font-size:16px;">Falta cobrar: ${money(falta)}</b>`
+      : falta < 0 ? `<b style="font-size:16px;color:var(--danger);">A devolver al huésped: ${money(-falta)}</b>`
+      : `<b style="font-size:16px;color:var(--libre);">Todo pagado ✓</b>`);
 }
 document.getElementById('co-precio').addEventListener('input', recomputeCheckoutTotal);
 document.getElementById('co-salida').addEventListener('input', recomputeCheckoutTotal);
+document.getElementById('co-total').addEventListener('input', actualizarCuentaCheckout);
 
 document.getElementById('ci-ya-pago').addEventListener('change', (e) => {
   document.getElementById('ci-pago-detalle').style.display = (e.target.value === 'si') ? '' : 'none';
@@ -1749,22 +2092,26 @@ document.getElementById('ci-ya-pago').addEventListener('change', (e) => {
 function recomputeMontoPagado() {
   const precio = parseFloat(document.getElementById('ci-precio').value) || 0;
   const noches = parseInt(document.getElementById('ci-noches').value) || 1;
-  document.getElementById('ci-monto-pagado').value = (precio * noches).toFixed(2);
+  document.getElementById('ci-monto-pagado').value = Math.max(0, precio * noches - adelantoPendienteCheckin()).toFixed(2);
 }
 document.getElementById('ci-precio').addEventListener('input', recomputeMontoPagado);
 document.getElementById('ci-noches').addEventListener('input', recomputeMontoPagado);
 
-document.getElementById('ci-confirmar').addEventListener('click', async () => {
+function ahoraHora() { return new Date().toTimeString().slice(0,5); }
+
+document.getElementById('ci-confirmar').addEventListener('click', () => {
   const nombre = document.getElementById('ci-nombre').value.trim();
   if (!nombre) { alert('Ingresa el nombre del huésped.'); return; }
   const acompanantes = leerAcompanantes();
   if (acompanantes.some(a => !a.nombre)) { alert('Falta el nombre de un acompañante. Búscalo por DNI, escríbelo a mano o quítalo.'); return; }
+  if (state[currentRoom.num].status !== 'libre') { alert(`El cuarto ${currentRoom.num} ya no está libre (otro equipo lo acaba de ocupar).`); closeModals(); render(); return; }
   const entradaVal = document.getElementById('ci-entrada').value;
   const yaPago = document.getElementById('ci-ya-pago').value === 'si';
-  const checkinIso = new Date(entradaVal).toISOString();
+  const checkinIso = entradaVal ? new Date(entradaVal).toISOString() : new Date().toISOString();
   const stayId = `${currentRoom.num}-${checkinIso}`;
   const montoPagado = yaPago ? (parseFloat(document.getElementById('ci-monto-pagado').value) || 0) : 0;
   const tipoPago = yaPago ? document.getElementById('ci-tipo-pago').value : null;
+  const res = pendingReservationId ? reservations_.find(x => x.id === pendingReservationId) : null;
   state[currentRoom.num] = {
     status: 'ocupado',
     guest: {
@@ -1775,45 +2122,50 @@ document.getElementById('ci-confirmar').addEventListener('click', async () => {
       precio: parseFloat(document.getElementById('ci-precio').value) || DEFAULT_PRICE[currentRoom.type],
       checkin: checkinIso,
       notas: document.getElementById('ci-notas').value.trim(),
-      pagoAlEntrar: yaPago,
+      pagoAlEntrar: yaPago && montoPagado > 0,
       tipoPago,
       montoPagado,
-      stayId
+      adelanto: res ? Number(res.adelanto) || 0 : 0,
+      reservaId: res ? res.id : null,
+      stayId,
+      por: porQuien()
     }
   };
-  const btn = document.getElementById('ci-confirmar');
-  const original = btn.textContent;
-  btn.disabled = true; btn.textContent = 'Guardando...';
   if (yaPago && montoPagado > 0) {
     caja_.push({
       id: stayId + '-entrada',
       fecha: dateOnlyLocal(checkinIso),
-      hora: entradaVal.slice(11,16),
+      hora: entradaVal ? entradaVal.slice(11,16) : ahoraHora(),
       monto: montoPagado,
       metodo: tipoPago,
-      concepto: `Cuarto ${currentRoom.num} - ${nombre} (pago al entrar)`
+      concepto: `Cuarto ${currentRoom.num} - ${nombre} (pago al entrar)`,
+      por: porQuien()
     });
-    await saveCaja();
+    saveCaja();
   }
-  await saveState();
-  if (pendingReservationIndex !== null) {
-    reservations_.splice(pendingReservationIndex, 1);
-    await saveReservations();
-    pendingReservationIndex = null;
+  saveState();
+  if (res) {
+    reservations_ = reservations_.filter(x => x.id !== res.id);
+    saveReservations();
   }
-  btn.disabled = false; btn.textContent = original;
+  pendingReservationId = null;
   closeModals();
   render();
 });
 
-document.getElementById('co-confirmar').addEventListener('click', async () => {
+document.getElementById('co-confirmar').addEventListener('click', () => {
   const g = state[currentRoom.num].guest;
   const salidaVal = document.getElementById('co-salida').value;
   const checkoutIso = salidaVal ? new Date(salidaVal).toISOString() : new Date().toISOString();
   const nights = calcNights(g.checkin, checkoutIso);
   const total = parseFloat(document.getElementById('co-total').value) || 0;
   const pago = document.getElementById('co-pago').value;
-  history_.push({
+  const pagado = pagadoDelHuesped(g), adel = Number(g.adelanto || 0);
+  const falta = Math.round((total - pagado - adel) * 100) / 100;
+  if (falta < 0 && !confirm(`El huésped pagó ${money(-falta)} de más. ¿Se lo devolviste? (Se registrará como devolución en la caja)`)) return;
+  const stayId = g.stayId || (currentRoom.num + '-' + g.checkin);
+  const registro = {
+    id: stayId,
     habitacion: currentRoom.num,
     tipo: currentRoom.type,
     huesped: g.nombre,
@@ -1824,45 +2176,113 @@ document.getElementById('co-confirmar').addEventListener('click', async () => {
     noches: nights,
     precioNoche: parseFloat(document.getElementById('co-precio').value) || g.precio,
     pago,
-    total
-  });
-  const yaPagadoAntes = g.pagoAlEntrar ? Number(g.montoPagado) : 0;
-  const pendiente = Math.max(0, total - yaPagadoAntes);
-  if (pendiente > 0) {
+    total,
+    pagadoAntes: pagado,
+    adelanto: adel,
+    cobradoAlSalir: falta,
+    cambios: g.cambios || [],
+    por: porQuien()
+  };
+  history_.push(registro);
+  if (falta !== 0) {
     caja_.push({
-      id: (g.stayId || (currentRoom.num + '-' + g.checkin)) + '-salida',
+      id: stayId + '-salida',
       fecha: dateOnlyLocal(checkoutIso),
-      hora: salidaVal ? salidaVal.slice(11,16) : '',
-      monto: pendiente,
+      hora: salidaVal ? salidaVal.slice(11,16) : ahoraHora(),
+      monto: falta,
       metodo: pago,
-      concepto: `Cuarto ${currentRoom.num} - ${g.nombre} (pago al salir)`
+      concepto: `Cuarto ${currentRoom.num} - ${g.nombre} (${falta > 0 ? 'pago al salir' : 'devolución'})`,
+      por: porQuien()
     });
   }
   state[currentRoom.num] = { status: 'limpieza' };
-  const btn = document.getElementById('co-confirmar');
-  const original = btn.textContent;
-  btn.disabled = true; btn.textContent = 'Guardando...';
-  await Promise.all([saveState(), saveHistory(), saveCaja()]);
-  btn.disabled = false; btn.textContent = original;
+  saveState(); saveHistory(); saveCaja();
   closeModals();
   render();
 });
 
-document.getElementById('co-cancelar').addEventListener('click', async () => {
-  if (!confirm('¿Liberar este cuarto sin registrar cobro? Se usa solo si fue un error.')) return;
+document.getElementById('co-cancelar').addEventListener('click', () => {
+  if (!confirm('¿Liberar este cuarto sin registrar cobro? Se usa solo si fue un error. Se quitan de la caja los pagos de esta estadía.')) return;
   const g = state[currentRoom.num].guest;
   if (g && g.stayId) {
-    const idx = caja_.findIndex(c => c.id === g.stayId + '-entrada');
-    if (idx >= 0) {
-      caja_.splice(idx, 1);
-      await saveCaja();
-    }
+    const antes = caja_.length;
+    caja_ = caja_.filter(c => !(c.id === g.stayId + '-entrada' || String(c.id).startsWith(g.stayId + '-ext-')));
+    if (caja_.length !== antes) saveCaja();
   }
   state[currentRoom.num] = { status: 'libre' };
-  await saveState();
+  saveState();
   closeModals();
   render();
 });
+
+// ---------- Extender estadía ----------
+document.getElementById('ext-paga').addEventListener('change', e => {
+  document.getElementById('ext-pago-row').style.display = e.target.value === 'si' ? '' : 'none';
+});
+document.getElementById('ext-noches').addEventListener('input', () => {
+  const g = state[currentRoom.num].guest;
+  const n = parseInt(document.getElementById('ext-noches').value) || 0;
+  const precio = parseFloat(document.getElementById('co-precio').value) || g.precio;
+  document.getElementById('ext-monto').value = (n * precio).toFixed(2);
+});
+document.getElementById('ext-confirmar').addEventListener('click', () => {
+  const rm = currentRoom;
+  const g = state[rm.num].guest;
+  const n = parseInt(document.getElementById('ext-noches').value) || 0;
+  if (n < 1) { alert('Indica cuántas noches más.'); return; }
+  const paga = document.getElementById('ext-paga').value === 'si';
+  const monto = paga ? (parseFloat(document.getElementById('ext-monto').value) || 0) : 0;
+  const metodo = document.getElementById('ext-metodo').value;
+  g.noches = (g.noches || 1) + n;
+  if (monto > 0) {
+    g.montoPagado = pagadoDelHuesped(g) + monto;
+    g.pagoAlEntrar = true;
+    g.tipoPago = metodo;
+    caja_.push({
+      id: (g.stayId || rm.num + '-' + g.checkin) + '-ext-' + Date.now(),
+      fecha: todayLocalStr(),
+      hora: ahoraHora(),
+      monto, metodo,
+      concepto: `Cuarto ${rm.num} - ${g.nombre} (extensión ${n} noche${n > 1 ? 's' : ''})`,
+      por: porQuien()
+    });
+    saveCaja();
+  }
+  saveState();
+  render();
+  abrirCheckout(rm);
+  alert(`Listo: ahora son ${g.noches} noche(s). Nueva salida: ${horaLimite(g.checkin, g.noches).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'})}.`);
+});
+
+// ---------- Cambiar de cuarto ----------
+document.getElementById('cambio-confirmar').addEventListener('click', () => {
+  const destino = parseInt(document.getElementById('cambio-destino').value);
+  if (!destino) { alert('No hay cuartos libres para mover al huésped.'); return; }
+  const origen = currentRoom;
+  const rmDest = ROOMS.find(x => x.num === destino);
+  if (state[destino].status !== 'libre') { alert(`El cuarto ${destino} ya no está libre.`); return; }
+  const g = { ...state[origen.num].guest };
+  if (!confirm(`¿Mover a ${g.nombre} del cuarto ${origen.num} al ${destino}?`)) return;
+  if (rmDest.type !== origen.type && Number(g.precio) !== DEFAULT_PRICE[rmDest.type]) {
+    if (confirm(`El cuarto ${destino} es ${rmDest.type}. ¿Cambiar el precio por noche de ${money(g.precio)} a ${money(DEFAULT_PRICE[rmDest.type])}?`)) {
+      g.precio = DEFAULT_PRICE[rmDest.type];
+    }
+  }
+  g.cambios = [...(g.cambios || []), { de: origen.num, a: destino, fecha: new Date().toISOString(), por: porQuien() }];
+  state[destino] = { status: 'ocupado', guest: g };
+  state[origen.num] = { status: 'limpieza' };
+  saveState();
+  closeModals();
+  render();
+});
+
+// ---------- Reservas ----------
+function sumarDias(fechaStr, n) {
+  const d = new Date(fechaStr + 'T12:00:00');
+  d.setDate(d.getDate() + n);
+  return d.toISOString().slice(0,10);
+}
+function rangoReserva(r) { return [r.llegada, r.salida && r.salida > r.llegada ? r.salida : sumarDias(r.llegada, 1)]; }
 
 function renderReservas() {
   const el = document.getElementById('reservas-tabla');
@@ -1871,25 +2291,27 @@ function renderReservas() {
     el.innerHTML = '<p class="empty-hist">No hay reservas registradas.</p>';
     return;
   }
-  const ordenadas = reservations_
-    .map((r, idx) => ({ ...r, idx }))
-    .sort((a, b) => (a.llegada || '').localeCompare(b.llegada || ''));
-
-  const rows = ordenadas.map(r => `
-    <tr>
+  const hoy = todayLocalStr();
+  const ordenadas = [...reservations_].sort((a, b) => (a.llegada || '').localeCompare(b.llegada || ''));
+  const vencidas = ordenadas.filter(r => r.llegada < hoy).length;
+  const rows = ordenadas.map(r => {
+    const vencida = r.llegada < hoy;
+    return `
+    <tr class="${vencida ? 'res-vencida' : ''}">
       <td>${r.cuarto}</td>
-      <td>${r.nombre}${r.telefono ? ' · ' + r.telefono : ''}</td>
+      <td>${escapeHtml(r.nombre)}${r.telefono ? ' · ' + escapeHtml(r.telefono) : ''}${vencida ? '<span class="tag-mini">No llegó</span>' : ''}</td>
       <td>${r.llegada ? new Date(r.llegada + 'T00:00:00').toLocaleDateString('es-PE',{dateStyle:'short'}) : '—'}</td>
       <td>${r.salida ? new Date(r.salida + 'T00:00:00').toLocaleDateString('es-PE',{dateStyle:'short'}) : '—'}</td>
-      <td>${r.adelanto ? money(r.adelanto) : '—'}</td>
+      <td>${r.adelanto ? money(r.adelanto) + (r.adelantoMetodo ? ' · ' + r.adelantoMetodo : '') : '—'}</td>
       <td>
-        <button class="icon-btn" style="color:var(--libre);" onclick="checkinDesdeReserva(${r.idx})">Check-in</button>
+        <button class="icon-btn" style="color:var(--libre);" onclick="checkinDesdeReserva('${r.id}')">Check-in</button>
         &nbsp;·&nbsp;
-        <button class="icon-btn" onclick="eliminarReserva(${r.idx})">Eliminar</button>
+        <button class="icon-btn" onclick="eliminarReserva('${r.id}')">Eliminar</button>
       </td>
-    </tr>
-  `).join('');
+    </tr>`;
+  }).join('');
   el.innerHTML = `
+    ${vencidas ? `<div class="row-actions" style="justify-content:space-between;align-items:center;margin-bottom:6px;"><span class="hint" style="margin:0;">${vencidas} reserva(s) vencida(s): el huésped no llegó.</span><button class="icon-btn" onclick="limpiarReservasVencidas()">Quitar vencidas</button></div>` : ''}
     <table>
       <thead><tr><th>Cuarto</th><th>Huésped</th><th>Llegada</th><th>Salida</th><th>Adelanto</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
@@ -1897,51 +2319,97 @@ function renderReservas() {
   `;
 }
 
-async function eliminarReserva(idx) {
-  if (!confirm('¿Eliminar esta reserva?')) return;
-  reservations_.splice(idx, 1);
-  await saveReservations();
-  renderReservas();
+function devolverAdelanto(r) {
+  caja_.push({
+    id: 'res-' + r.id + '-devolucion',
+    fecha: todayLocalStr(),
+    hora: ahoraHora(),
+    monto: -Number(r.adelanto),
+    metodo: r.adelantoMetodo || 'Efectivo',
+    concepto: `Devolución adelanto reserva cuarto ${r.cuarto} - ${r.nombre}`,
+    por: porQuien()
+  });
+  saveCaja();
 }
 
-function checkinDesdeReserva(idx) {
-  const r = reservations_[idx];
+function eliminarReserva(id) {
+  const r = reservations_.find(x => x.id === id);
+  if (!r) return;
+  if (!confirm(`¿Eliminar la reserva de ${r.nombre} (cuarto ${r.cuarto})?`)) return;
+  if (Number(r.adelanto) > 0 && confirm(`¿Le devolviste el adelanto de ${money(r.adelanto)}?\n\nAceptar = Sí, lo devolví (se resta de la caja)\nCancelar = No, el adelanto se queda como ingreso`)) {
+    devolverAdelanto(r);
+  }
+  reservations_ = reservations_.filter(x => x.id !== id);
+  saveReservations();
+  render();
+}
+
+function limpiarReservasVencidas() {
+  const hoy = todayLocalStr();
+  const venc = reservations_.filter(r => r.llegada < hoy);
+  if (!venc.length) return;
+  if (!confirm(`¿Quitar ${venc.length} reserva(s) vencida(s)? Los adelantos recibidos se quedan como ingreso.`)) return;
+  reservations_ = reservations_.filter(r => r.llegada >= hoy);
+  saveReservations();
+  render();
+}
+
+function checkinDesdeReserva(id) {
+  const r = reservations_.find(x => x.id === id);
+  if (!r) return;
   const rm = ROOMS.find(x => x.num === r.cuarto);
   if (state[r.cuarto].status !== 'libre') {
     alert(`El cuarto ${r.cuarto} no está libre ahora mismo (está ${state[r.cuarto].status}). Libéralo antes de hacer el check-in de esta reserva.`);
     return;
   }
-  openRoom(rm);
-  document.getElementById('ci-nombre').value = r.nombre;
-  let notas = r.notas || '';
-  if (r.telefono) notas += (notas ? ' · ' : '') + `Tel: ${r.telefono}`;
-  if (r.adelanto) notas += (notas ? ' · ' : '') + `Adelanto ya pagado: S/ ${r.adelanto}`;
-  document.getElementById('ci-notas').value = notas;
-  pendingReservationIndex = idx;
+  prepararCheckin(rm, r);
 }
 
-document.getElementById('rs-agregar').addEventListener('click', async () => {
+document.getElementById('rs-agregar').addEventListener('click', () => {
   const cuarto = parseInt(document.getElementById('rs-cuarto').value);
   const nombre = document.getElementById('rs-nombre').value.trim();
   const telefono = document.getElementById('rs-telefono').value.trim();
   const adelanto = parseFloat(document.getElementById('rs-adelanto').value) || 0;
+  const adelantoMetodo = document.getElementById('rs-metodo').value;
   const llegada = document.getElementById('rs-llegada').value;
   const salida = document.getElementById('rs-salida').value;
   const notas = document.getElementById('rs-notas').value.trim();
   if (!nombre || !llegada) { alert('Completa al menos el nombre y la fecha de llegada.'); return; }
+  if (salida && salida <= llegada) { alert('La fecha de salida debe ser posterior a la de llegada.'); return; }
+  if (llegada < todayLocalStr() && !confirm('La fecha de llegada ya pasó. ¿Guardar igual?')) return;
 
-  reservations_.push({ cuarto, nombre, telefono, adelanto, llegada, salida, notas });
-  const btn = document.getElementById('rs-agregar');
-  btn.disabled = true; btn.textContent = 'Guardando...';
-  await saveReservations();
-  btn.disabled = false; btn.textContent = 'Guardar reserva';
-  document.getElementById('rs-nombre').value = '';
-  document.getElementById('rs-telefono').value = '';
-  document.getElementById('rs-adelanto').value = '';
-  document.getElementById('rs-llegada').value = '';
-  document.getElementById('rs-salida').value = '';
-  document.getElementById('rs-notas').value = '';
-  renderReservas();
+  const nueva = { id: uid('r'), cuarto, nombre, telefono, adelanto, adelantoMetodo, llegada, salida, notas, creada: new Date().toISOString(), por: porQuien() };
+  const [ini, fin] = rangoReserva(nueva);
+  const choque = reservations_.find(r => {
+    if (r.cuarto !== cuarto) return false;
+    const [a, b] = rangoReserva(r);
+    return ini < b && a < fin;
+  });
+  if (choque) {
+    alert(`El cuarto ${cuarto} ya está reservado por ${choque.nombre} del ${choque.llegada} al ${rangoReserva(choque)[1]}. Elige otro cuarto u otras fechas.`);
+    return;
+  }
+  const s = state[cuarto];
+  if (s.status === 'ocupado') {
+    const salidaHuesped = dateOnlyLocal(horaLimite(s.guest.checkin, s.guest.noches));
+    if (salidaHuesped > ini && !confirm(`Ojo: ${s.guest.nombre} está en el cuarto ${cuarto} hasta el ${salidaHuesped}. ¿Guardar la reserva igual?`)) return;
+  }
+
+  reservations_.push(nueva);
+  saveReservations();
+  if (adelanto > 0) {
+    caja_.push({
+      id: 'res-' + nueva.id + '-adelanto',
+      fecha: todayLocalStr(),
+      hora: ahoraHora(),
+      monto: adelanto,
+      metodo: adelantoMetodo,
+      concepto: `Adelanto reserva cuarto ${cuarto} - ${nombre} (llega ${llegada})`,
+      por: porQuien()
+    });
+    saveCaja();
+  }
+  ['rs-nombre','rs-telefono','rs-adelanto','rs-llegada','rs-salida','rs-notas'].forEach(id => document.getElementById(id).value = '');
   render();
 });
 
@@ -1982,6 +2450,8 @@ document.getElementById('cj-hacer-corte').addEventListener('click', async () => 
   const original = btn.textContent;
   btn.disabled = true; btn.textContent = 'Cerrando turno...';
   cortes_.push({
+    id: uid('c'),
+    por: porQuien(),
     timestamp: new Date().toISOString(),
     ingEfectivo, ingYape, egEfectivo, egYape,
     fondoUsado: fondo,
@@ -2063,7 +2533,8 @@ document.getElementById('tn-registrar-venta').addEventListener('click', async ()
     id: 'venta-' + ahora.getTime(),
     fecha: dateOnlyLocal(ahora),
     hora: ahora.toTimeString().slice(0,5),
-    total, costoTotal, ganancia, metodo, concepto
+    total, costoTotal, ganancia, metodo, concepto,
+    por: porQuien()
   });
 
   carrito_.forEach(i => {
@@ -2091,7 +2562,7 @@ document.getElementById('gs-agregar').addEventListener('click', async () => {
   const metodo = document.getElementById('gs-metodo').value;
   const monto = parseFloat(document.getElementById('gs-monto').value);
   if (!fecha || !desc || !monto) { alert('Completa fecha, descripción y monto.'); return; }
-  expenses_.push({ fecha, descripcion: desc, categoria: cat, metodo, monto });
+  expenses_.push({ id: uid('g'), fecha, descripcion: desc, categoria: cat, metodo, monto, por: porQuien() });
   const btn = document.getElementById('gs-agregar');
   const original = btn.textContent;
   btn.disabled = true; btn.textContent = 'Guardando...';
@@ -2121,14 +2592,17 @@ document.getElementById('btn-exportar').addEventListener('click', () => {
     Noches: h.noches,
     PrecioNoche: h.precioNoche || '',
     TipoPago: h.pago || '',
-    Total: h.total
+    Total: h.total,
+    Adelanto: h.adelanto || '',
+    Registro: h.por || ''
   }));
   const gastosData = expenses_.map(g => ({
     Fecha: g.fecha,
     Descripcion: g.descripcion,
     Categoria: g.categoria,
     Metodo: g.metodo || 'Efectivo',
-    Monto: g.monto
+    Monto: g.monto,
+    Registro: g.por || ''
   }));
   const reservasData = reservations_.map(r => ({
     Cuarto: r.cuarto,
@@ -2137,6 +2611,7 @@ document.getElementById('btn-exportar').addEventListener('click', () => {
     Llegada: r.llegada || '',
     Salida: r.salida || '',
     Adelanto: r.adelanto || '',
+    MetodoAdelanto: r.adelantoMetodo || '',
     Notas: r.notas || ''
   }));
   const cajaData = caja_.map(c => ({
@@ -2144,76 +2619,113 @@ document.getElementById('btn-exportar').addEventListener('click', () => {
     Hora: c.hora || '',
     Concepto: c.concepto,
     Metodo: c.metodo,
-    Monto: c.monto
+    Monto: c.monto,
+    Registro: c.por || ''
+  }));
+  const ventasData = ventasTienda_.map(v => ({
+    Fecha: v.fecha, Hora: v.hora || '', Productos: v.concepto, Metodo: v.metodo,
+    Total: v.total, Costo: v.costoTotal, Ganancia: v.ganancia, Registro: v.por || ''
+  }));
+  const cortesData = cortes_.map(c => ({
+    Fecha: new Date(c.timestamp).toLocaleString('es-PE'), Fondo: c.fondoUsado,
+    IngresosEfectivo: c.ingEfectivo, EgresosEfectivo: c.egEfectivo, Yape: (c.ingYape || 0) - (c.egYape || 0),
+    EfectivoFinal: c.saldoFinal, Registro: c.por || ''
   }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(huespedesData), 'Huespedes');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(gastosData), 'Gastos');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(reservasData), 'Reservas');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cajaData), 'Caja');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ventasData), 'Tienda');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cortesData), 'Cortes');
   const fechaArchivo = new Date().toISOString().slice(0,10);
   XLSX.writeFile(wb, `respaldo-hospedaje-${fechaArchivo}.xlsx`);
 });
 
-// --- Configuración / DNI lookup ---
-document.getElementById('btn-settings').addEventListener('click', async () => {
-  const [passAdmin, passEmpleado] = await Promise.all([
-    getPassword('config:pass-admin', DEFAULT_ADMIN_PASS),
-    getPassword('config:pass-empleado', DEFAULT_EMPLEADO_PASS)
-  ]);
-  document.getElementById('set-pass-admin').value = passAdmin;
-  document.getElementById('set-pass-empleado').value = passEmpleado;
-  document.getElementById('set-pass-hint').className = 'hint';
-
+// --- Configuración (contraseñas) ---
+document.getElementById('btn-settings').addEventListener('click', () => {
+  document.getElementById('set-pass-admin').value = '';
+  document.getElementById('set-pass-empleado').value = '';
+  const hint = document.getElementById('set-pass-hint');
+  hint.textContent = 'Deja en blanco la que no quieras cambiar. Las contraseñas se guardan cifradas en el servidor; por seguridad no se muestran las actuales.';
+  hint.className = 'hint';
   document.getElementById('overlay-settings').classList.add('show');
 });
-
-async function getPassword(key, fallback) {
-  const v = await kvGet(key);
-  return v || fallback;
-}
 
 function applyRoleUI() {
   const isAdmin = currentRole === 'admin';
   document.getElementById('btn-settings').style.display = isAdmin ? 'flex' : 'none';
   document.querySelectorAll('[data-admin-only]').forEach(el => el.style.display = isAdmin ? '' : 'none');
   const badge = document.getElementById('role-badge');
-  badge.textContent = isAdmin ? 'Administrador' : 'Empleado';
+  badge.textContent = (isAdmin ? 'Administrador' : 'Empleado') + (currentUser ? ' · ' + currentUser : '');
 }
 
-document.getElementById('btn-logout').addEventListener('click', () => {
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  if (pendingSaves.size || flushing) {
+    if (!confirm('Todavía hay cambios guardándose. Si cierras sesión ahora se enviarán la próxima vez que alguien entre en este equipo. ¿Cerrar sesión igual?')) return;
+  }
+  const tk = sessionToken;
+  sessionStorage.removeItem('hospedaje-token');
   sessionStorage.removeItem('hospedaje-role');
+  sessionToken = null;
   currentRole = null;
+  clearInterval(syncTimer); syncTimer = null;
   document.getElementById('main-wrap').style.display = 'none';
   document.getElementById('lock-screen').style.display = 'flex';
   document.getElementById('lock-password').value = '';
   document.getElementById('lock-hint').textContent = '';
+  if (tk) { try { await fetch(BACKEND_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'logout', token: tk }) }); } catch {} }
 });
+
+function restaurarCacheLocal() {
+  const local = readLocalCache();
+  if (!local || !local.kv) return false;
+  kvCache = local.kv || {};
+  baseValues = local.base || {};
+  // Lo que quedó sin enviar la última vez vuelve a la cola
+  KV_KEYS.forEach(k => {
+    if (kvCache[k] != null && kvCache[k] !== (baseValues[k] || '') && !pendingSaves.has(k)) pendingSaves.set(k, kvCache[k]);
+  });
+  parseData(kvCache);
+  return true;
+}
 
 async function attemptLogin(pw) {
   const hint = document.getElementById('lock-hint');
   hint.textContent = 'Verificando...';
   hint.className = 'hint';
-  // Una sola llamada trae contraseñas + todos los datos; así no se descarga dos veces
-  const all = await kvGetAll();
-  prefetchedData = all;
-  const passAdmin = all['config:pass-admin'] || DEFAULT_ADMIN_PASS;
-  const passEmpleado = all['config:pass-empleado'] || DEFAULT_EMPLEADO_PASS;
-  if (pw === passAdmin) {
-    currentRole = 'admin';
-  } else if (pw === passEmpleado) {
-    currentRole = 'empleado';
-  } else {
-    hint.textContent = 'Contraseña incorrecta.';
+  let data;
+  try {
+    const res = await fetch(BACKEND_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'login', password: pw })
+    });
+    data = await res.json();
+  } catch (err) {
+    hint.textContent = 'No se pudo conectar con el servidor. Revisa tu internet.';
+    hint.className = 'hint err';
     return false;
   }
+  if (!data || !data.success) {
+    hint.textContent = (data && data.message) || 'Contraseña incorrecta.';
+    hint.className = 'hint err';
+    return false;
+  }
+  sessionToken = data.token;
+  currentRole = data.role;
+  currentUser = document.getElementById('lock-usuario').value.trim();
+  try { localStorage.setItem('hospedaje-usuario', currentUser); } catch {}
+  sessionStorage.setItem('hospedaje-token', sessionToken);
   sessionStorage.setItem('hospedaje-role', currentRole);
+  prefetchedData = data.values || {};
   return true;
 }
 
-document.getElementById('lock-entrar').addEventListener('click', async () => {
+async function handleLoginClick() {
   const btn = document.getElementById('lock-entrar');
   const pw = document.getElementById('lock-password').value.trim();
+  if (!pw) return;
   btn.disabled = true; btn.textContent = 'Entrando...';
   const ok = await attemptLogin(pw);
   if (ok) {
@@ -2222,65 +2734,90 @@ document.getElementById('lock-entrar').addEventListener('click', async () => {
     await enterApp();
   }
   btn.disabled = false; btn.textContent = 'Entrar';
-});
-document.getElementById('lock-password').addEventListener('keydown', async (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    const btn = document.getElementById('lock-entrar');
-    const pw = document.getElementById('lock-password').value.trim();
-    btn.disabled = true; btn.textContent = 'Entrando...';
-    const ok = await attemptLogin(pw);
-    if (ok) {
-      document.getElementById('lock-hint').textContent = 'Cargando datos...';
-      document.getElementById('lock-hint').className = 'hint';
-      await enterApp();
-    }
-    btn.disabled = false; btn.textContent = 'Entrar';
-  }
+}
+document.getElementById('lock-entrar').addEventListener('click', handleLoginClick);
+document.getElementById('lock-password').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); handleLoginClick(); }
 });
 
 async function enterApp() {
   document.getElementById('lock-screen').style.display = 'none';
   document.getElementById('main-wrap').style.display = 'block';
   applyRoleUI();
+  const hayCache = restaurarCacheLocal();
   if (prefetchedData) {
-    applyData(prefetchedData);
+    // Recién entró: el login ya trajo todos los datos
+    const vals = prefetchedData;
     prefetchedData = null;
+    if (!hayCache) { kvCache = {}; baseValues = {}; }
+    applyRemote(vals);
     render();
   } else {
     // Recarga de página: mostrar al instante la copia local y luego actualizar
-    const local = readLocalCache();
-    if (Object.keys(local).length) { kvCache = local; parseData(local); render(); }
-    setSyncStatus('saving');
-    document.getElementById('sync-status').textContent = 'Actualizando…';
-    await loadState();
+    if (hayCache) render();
+    setSyncStatus('saving', 'Actualizando…');
+    try { await loadState(); } catch (err) { if (!sessionToken) return; setSyncStatus('error', 'Sin conexión — mostrando datos guardados'); }
     render();
-    setSyncStatus(pendingSaves.size ? 'saving' : 'ok');
   }
+  if (pendingSaves.size) { setSyncStatus('saving'); programarFlush(100); }
+  else setSyncStatus('ok');
   if (!alertasTimer) alertasTimer = setInterval(renderAlertas, 60000);
+  if (!syncTimer) syncTimer = setInterval(syncDesdeServidor, SYNC_EVERY_MS);
 }
 
 document.getElementById('set-guardar-pass').addEventListener('click', async () => {
   const admin = document.getElementById('set-pass-admin').value.trim();
   const empleado = document.getElementById('set-pass-empleado').value.trim();
   const hint = document.getElementById('set-pass-hint');
-  if (!admin || !empleado) {
-    hint.textContent = 'Completa ambas contraseñas.';
+  if (!admin && !empleado) {
+    hint.textContent = 'Escribe al menos una contraseña nueva.';
     hint.className = 'hint err';
     return;
   }
-  const okA = await kvSet('config:pass-admin', admin);
-  const okE = await kvSet('config:pass-empleado', empleado);
-  if (okA && okE) {
-    hint.textContent = 'Contraseñas guardadas ✓';
-    hint.className = 'hint ok';
-  } else {
-    hint.textContent = 'No se pudo guardar. Intenta de nuevo.';
+  if ((admin && admin.length < 6) || (empleado && empleado.length < 6)) {
+    hint.textContent = 'Usa contraseñas de al menos 6 caracteres.';
+    hint.className = 'hint err';
+    return;
+  }
+  hint.textContent = 'Guardando...'; hint.className = 'hint';
+  try {
+    const data = await apiPost({ action: 'setPasswords', admin, empleado });
+    if (data && data.success) {
+      hint.textContent = 'Contraseñas guardadas ✓';
+      hint.className = 'hint ok';
+      document.getElementById('set-pass-admin').value = '';
+      document.getElementById('set-pass-empleado').value = '';
+    } else {
+      hint.textContent = (data && data.message) || 'No se pudo guardar. Intenta de nuevo.';
+      hint.className = 'hint err';
+    }
+  } catch (err) {
+    hint.textContent = 'No se pudo guardar. Revisa tu conexión.';
     hint.className = 'hint err';
   }
 });
 
 // Busca un DNI y llena el campo de nombre indicado (sirve para titular y acompañantes)
+// Busca un DNI: primero en tus propios registros (huésped frecuente, no gasta
+// consultas de la API) y si no está, en RENIEC.
+function buscarDniLocal(dni) {
+  const visitas = [];
+  history_.forEach(h => {
+    if (h.dni === dni) visitas.push({ nombre: h.huesped, fecha: h.checkin });
+    (h.acompanantes || []).forEach(a => { if (a.dni === dni) visitas.push({ nombre: a.nombre, fecha: h.checkin }); });
+  });
+  let hospedadoEn = null, nombreActual = null;
+  ROOMS.forEach(rm => {
+    const s = state[rm.num];
+    if (!s || s.status !== 'ocupado') return;
+    if (s.guest.dni === dni) { hospedadoEn = rm.num; nombreActual = s.guest.nombre; }
+    (s.guest.acompanantes || []).forEach(a => { if (a.dni === dni) { hospedadoEn = rm.num; nombreActual = a.nombre; } });
+  });
+  visitas.sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
+  const nombre = nombreActual || (visitas[0] && visitas[0].nombre) || null;
+  return { nombre, visitas: visitas.length, ultima: visitas[0] ? visitas[0].fecha : null, hospedadoEn };
+}
+
 async function buscarDniEn(dniInput, nombreInput, hint) {
   const dni = dniInput.value.trim();
   hint.className = 'hint';
@@ -2289,15 +2826,29 @@ async function buscarDniEn(dniInput, nombreInput, hint) {
     hint.className = 'hint err';
     return;
   }
+  const local = buscarDniLocal(dni);
+  if (local.hospedadoEn && !(currentRoom && local.hospedadoEn === currentRoom.num)) {
+    hint.textContent = `⚠️ Esta persona ya está hospedada en el cuarto ${local.hospedadoEn}.`;
+    hint.className = 'hint err';
+    if (local.nombre) nombreInput.value = local.nombre;
+    return;
+  }
+  if (local.nombre) {
+    nombreInput.value = local.nombre;
+    hint.textContent = local.visitas
+      ? `⭐ Huésped frecuente · ${local.visitas} estadía(s), la última el ${new Date(local.ultima).toLocaleDateString('es-PE')}`
+      : 'Encontrado en tus registros ✓';
+    hint.className = 'hint ok';
+    return;
+  }
   hint.textContent = 'Buscando...';
   try {
-    const res = await fetch(BACKEND_URL + '?action=dni&dni=' + dni);
-    const data = await res.json();
+    const data = await apiGet({ action: 'dni', dni });
     if (data.success) {
       const nombreCompleto = [data.data.nombres, data.data.apellido_paterno, data.data.apellido_materno]
         .filter(Boolean).join(' ') || data.data.nombre_completo;
       nombreInput.value = nombreCompleto;
-      hint.textContent = 'Encontrado ✓';
+      hint.textContent = 'Encontrado ✓ (primera visita)';
       hint.className = 'hint ok';
     } else {
       hint.textContent = data.message || 'No se encontró el DNI. Escribe el nombre a mano.';
@@ -2353,10 +2904,71 @@ function nombresAcompanantes(lista) {
 
 document.getElementById('ci-agregar-acomp').addEventListener('click', () => agregarAcompananteUI());
 
+// ---------- Editar / reponer productos ----------
+let productoEditando = null;
+function abrirEditarProducto(id) {
+  const p = productos_.find(x => x.id === id);
+  if (!p) return;
+  productoEditando = id;
+  document.getElementById('pe-sub').textContent = p.nombre;
+  document.getElementById('pe-nombre').value = p.nombre;
+  document.getElementById('pe-precio').value = p.precio;
+  document.getElementById('pe-costo').value = p.costo || '';
+  document.getElementById('pe-stock-actual').value = p.stock != null ? p.stock + ' unidades' : 'Sin control de stock';
+  document.getElementById('pe-reponer').value = '';
+  document.getElementById('pe-gasto').checked = false;
+  document.getElementById('pe-gasto-row').style.display = 'none';
+  document.getElementById('pe-gasto-monto').value = '';
+  document.getElementById('overlay-producto').classList.add('show');
+}
+function calcularGastoReposicion() {
+  const u = parseInt(document.getElementById('pe-reponer').value) || 0;
+  const c = parseFloat(document.getElementById('pe-costo').value) || 0;
+  if (u && c) document.getElementById('pe-gasto-monto').value = (u * c).toFixed(2);
+}
+document.getElementById('pe-reponer').addEventListener('input', calcularGastoReposicion);
+document.getElementById('pe-costo').addEventListener('input', calcularGastoReposicion);
+document.getElementById('pe-gasto').addEventListener('change', e => {
+  document.getElementById('pe-gasto-row').style.display = e.target.checked ? '' : 'none';
+  calcularGastoReposicion();
+});
+document.getElementById('pe-guardar').addEventListener('click', () => {
+  const p = productos_.find(x => x.id === productoEditando);
+  if (!p) return;
+  const nombre = document.getElementById('pe-nombre').value.trim();
+  const precio = parseFloat(document.getElementById('pe-precio').value);
+  if (!nombre || !precio) { alert('El producto necesita nombre y precio.'); return; }
+  const reponer = parseInt(document.getElementById('pe-reponer').value) || 0;
+  p.nombre = nombre;
+  p.precio = precio;
+  p.costo = parseFloat(document.getElementById('pe-costo').value) || 0;
+  if (reponer > 0) p.stock = (p.stock != null ? Number(p.stock) : 0) + reponer;
+  saveProductos();
+  if (document.getElementById('pe-gasto').checked) {
+    const monto = parseFloat(document.getElementById('pe-gasto-monto').value) || 0;
+    if (monto > 0) {
+      expenses_.push({
+        id: uid('g'), fecha: todayLocalStr(),
+        descripcion: `Compra tienda: ${nombre}${reponer ? ' x' + reponer : ''}`,
+        categoria: 'Insumos', metodo: document.getElementById('pe-gasto-metodo').value,
+        monto, por: porQuien()
+      });
+      saveExpenses();
+    }
+  }
+  carrito_.forEach(i => { if (i.id === p.id) { i.nombre = p.nombre; i.precio = p.precio; } });
+  closeModals();
+  render();
+});
+
 (async function init() {
+  try { document.getElementById('lock-usuario').value = localStorage.getItem('hospedaje-usuario') || ''; } catch {}
+  const savedToken = sessionStorage.getItem('hospedaje-token');
   const savedRole = sessionStorage.getItem('hospedaje-role');
-  if (savedRole === 'admin' || savedRole === 'empleado') {
+  if (savedToken && (savedRole === 'admin' || savedRole === 'empleado')) {
+    sessionToken = savedToken;
     currentRole = savedRole;
+    try { currentUser = localStorage.getItem('hospedaje-usuario') || ''; } catch {}
     await enterApp();
   }
 })();
