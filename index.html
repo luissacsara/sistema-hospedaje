@@ -342,6 +342,12 @@
     text-decoration:underline;padding:0;
   }
   .header-role-row{display:flex;align-items:center;margin-top:8px;}
+  .acomp-box{border:1.5px dashed var(--tag-border);border-radius:10px;padding:10px;margin-bottom:10px;background:#fff;}
+  .acomp-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12.5px;font-weight:600;color:var(--ink-soft);}
+  .acomp-box .dni-row{margin-bottom:6px;}
+  .acomp-box input{width:100%;padding:9px 11px;border:1.5px solid var(--tag-border);border-radius:9px;font-family:'Inter';font-size:14px;}
+  .acomp-box .hint{margin:0 0 6px;}
+  .room-acomp{margin:2px 0 0 6px;font-size:12px;color:var(--ink-soft);}
   .sync-status{margin-left:12px;font-size:12px;font-weight:600;}
   .sync-status.ok{color:var(--libre);}
   .sync-status.saving{color:var(--ink-soft);}
@@ -614,6 +620,12 @@
     <div class="field">
       <label>Nombre completo</label>
       <input type="text" id="ci-nombre" placeholder="Nombre y apellidos">
+    </div>
+
+    <div class="field">
+      <label>Acompañantes</label>
+      <div id="ci-acompanantes"></div>
+      <button type="button" class="btn btn-secondary" id="ci-agregar-acomp" style="width:100%;">+ Agregar acompañante</button>
     </div>
 
     <div class="row2">
@@ -991,7 +1003,7 @@ function render() {
     let sub = '';
     if (s.status === 'ocupado') {
       ocupados++;
-      sub = `<p class="room-status-text">Ocupado</p><p class="room-sub">${s.guest.nombre}</p><p class="room-elapsed">Entró: ${new Date(s.guest.checkin).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'})} · ${s.guest.noches || 1} noche(s)</p><p class="room-price">${money(s.guest.precio)} / noche</p>`;
+      sub = `<p class="room-status-text">Ocupado</p><p class="room-sub">${s.guest.nombre}</p>${(s.guest.acompanantes||[]).length ? `<p class="room-acomp">+ ${nombresAcompanantes(s.guest.acompanantes)}</p>` : ''}<p class="room-elapsed">Entró: ${new Date(s.guest.checkin).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'})} · ${s.guest.noches || 1} noche(s)</p><p class="room-price">${money(s.guest.precio)} / noche</p>`;
     } else if (s.status === 'limpieza') {
       limpiezas++;
       sub = `<p class="room-status-text">En limpieza</p><p class="room-sub">Toca para marcar como limpio</p>`;
@@ -1059,6 +1071,7 @@ function renderHistory() {
       return {
         habitacion: rm.num,
         huesped: g.nombre,
+        acompanantes: g.acompanantes || [],
         checkin: g.checkin,
         checkout: null,
         noches: calcNights(g.checkin),
@@ -1080,7 +1093,7 @@ function renderHistory() {
   const rows = todas.map(h => `
     <tr>
       <td>${h.habitacion}</td>
-      <td>${h.huesped}</td>
+      <td>${h.huesped}${(h.acompanantes||[]).length ? `<br><span style="color:var(--ink-soft);font-size:12px;">+ ${nombresAcompanantes(h.acompanantes)}</span>` : ''}</td>
       <td>${new Date(h.checkin).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'})}</td>
       <td>${h.enCurso ? '<b style="color:var(--ocupado);">En curso</b>' : new Date(h.checkout).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'})}</td>
       <td>${h.noches}</td>
@@ -1608,6 +1621,7 @@ function openRoom(rm) {
     document.getElementById('ci-dni').value = '';
     document.getElementById('ci-dni-hint').textContent = '';
     document.getElementById('ci-nombre').value = res ? res.nombre : '';
+    document.getElementById('ci-acompanantes').innerHTML = '';
     document.getElementById('ci-noches').value = 1;
     document.getElementById('ci-precio').value = DEFAULT_PRICE[rm.type];
     let notasIniciales = '';
@@ -1639,6 +1653,7 @@ function openRoom(rm) {
     const nights = calcNights(g.checkin);
     document.getElementById('co-summary').innerHTML = `
       <b>${g.nombre}</b>${g.dni ? ' · DNI ' + g.dni : ''}<br>
+      ${(g.acompanantes||[]).map(a => `Acompañante: <b>${a.nombre || '—'}</b>${a.dni ? ' · DNI ' + a.dni : ''}<br>`).join('')}
       Noches contratadas: <b>${g.noches || 1}</b><br>
       Entrada: <b>${new Date(g.checkin).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'})}</b><br>
       Noches transcurridas: <b>${nights}</b>
@@ -1742,6 +1757,8 @@ document.getElementById('ci-noches').addEventListener('input', recomputeMontoPag
 document.getElementById('ci-confirmar').addEventListener('click', async () => {
   const nombre = document.getElementById('ci-nombre').value.trim();
   if (!nombre) { alert('Ingresa el nombre del huésped.'); return; }
+  const acompanantes = leerAcompanantes();
+  if (acompanantes.some(a => !a.nombre)) { alert('Falta el nombre de un acompañante. Búscalo por DNI, escríbelo a mano o quítalo.'); return; }
   const entradaVal = document.getElementById('ci-entrada').value;
   const yaPago = document.getElementById('ci-ya-pago').value === 'si';
   const checkinIso = new Date(entradaVal).toISOString();
@@ -1753,6 +1770,7 @@ document.getElementById('ci-confirmar').addEventListener('click', async () => {
     guest: {
       nombre,
       dni: document.getElementById('ci-dni').value.trim(),
+      acompanantes,
       noches: parseInt(document.getElementById('ci-noches').value) || 1,
       precio: parseFloat(document.getElementById('ci-precio').value) || DEFAULT_PRICE[currentRoom.type],
       checkin: checkinIso,
@@ -1800,6 +1818,7 @@ document.getElementById('co-confirmar').addEventListener('click', async () => {
     tipo: currentRoom.type,
     huesped: g.nombre,
     dni: g.dni,
+    acompanantes: g.acompanantes || [],
     checkin: g.checkin,
     checkout: checkoutIso,
     noches: nights,
@@ -2096,6 +2115,7 @@ document.getElementById('btn-exportar').addEventListener('click', () => {
     Tipo: h.tipo || '',
     Huesped: h.huesped,
     DNI: h.dni || '',
+    Acompanantes: (h.acompanantes || []).map(a => a.nombre + (a.dni ? ' (DNI ' + a.dni + ')' : '')).join(', '),
     Entrada: new Date(h.checkin).toLocaleString('es-PE'),
     Salida: new Date(h.checkout).toLocaleString('es-PE'),
     Noches: h.noches,
@@ -2260,9 +2280,9 @@ document.getElementById('set-guardar-pass').addEventListener('click', async () =
   }
 });
 
-document.getElementById('ci-buscar-dni').addEventListener('click', async () => {
-  const dni = document.getElementById('ci-dni').value.trim();
-  const hint = document.getElementById('ci-dni-hint');
+// Busca un DNI y llena el campo de nombre indicado (sirve para titular y acompañantes)
+async function buscarDniEn(dniInput, nombreInput, hint) {
+  const dni = dniInput.value.trim();
   hint.className = 'hint';
   if (!/^\d{8}$/.test(dni)) {
     hint.textContent = 'El DNI debe tener 8 dígitos.';
@@ -2276,7 +2296,7 @@ document.getElementById('ci-buscar-dni').addEventListener('click', async () => {
     if (data.success) {
       const nombreCompleto = [data.data.nombres, data.data.apellido_paterno, data.data.apellido_materno]
         .filter(Boolean).join(' ') || data.data.nombre_completo;
-      document.getElementById('ci-nombre').value = nombreCompleto;
+      nombreInput.value = nombreCompleto;
       hint.textContent = 'Encontrado ✓';
       hint.className = 'hint ok';
     } else {
@@ -2287,7 +2307,51 @@ document.getElementById('ci-buscar-dni').addEventListener('click', async () => {
     hint.textContent = 'No se pudo conectar al buscador. Escribe el nombre a mano.';
     hint.className = 'hint err';
   }
+}
+
+document.getElementById('ci-buscar-dni').addEventListener('click', () => {
+  buscarDniEn(document.getElementById('ci-dni'), document.getElementById('ci-nombre'), document.getElementById('ci-dni-hint'));
 });
+
+// ---------- Acompañantes ----------
+function agregarAcompananteUI(datos) {
+  const cont = document.getElementById('ci-acompanantes');
+  const box = document.createElement('div');
+  box.className = 'acomp-box';
+  box.innerHTML = `
+    <div class="acomp-head"><span class="acomp-titulo"></span><button type="button" class="icon-btn acomp-quitar">Quitar</button></div>
+    <div class="dni-row">
+      <input type="text" class="acomp-dni" maxlength="8" inputmode="numeric" placeholder="DNI (8 dígitos)">
+      <button type="button" class="btn btn-dni acomp-buscar">Buscar</button>
+    </div>
+    <p class="hint acomp-hint"></p>
+    <input type="text" class="acomp-nombre" placeholder="Nombre y apellidos">
+  `;
+  box.querySelector('.acomp-dni').value = (datos && datos.dni) || '';
+  box.querySelector('.acomp-nombre').value = (datos && datos.nombre) || '';
+  box.querySelector('.acomp-buscar').addEventListener('click', () =>
+    buscarDniEn(box.querySelector('.acomp-dni'), box.querySelector('.acomp-nombre'), box.querySelector('.acomp-hint')));
+  box.querySelector('.acomp-quitar').addEventListener('click', () => { box.remove(); numerarAcompanantes(); });
+  cont.appendChild(box);
+  numerarAcompanantes();
+  if (!datos) box.querySelector('.acomp-dni').focus();
+}
+
+function numerarAcompanantes() {
+  document.querySelectorAll('#ci-acompanantes .acomp-titulo').forEach((el, i) => { el.textContent = 'Acompañante ' + (i + 1); });
+}
+
+function leerAcompanantes() {
+  return [...document.querySelectorAll('#ci-acompanantes .acomp-box')]
+    .map(b => ({ dni: b.querySelector('.acomp-dni').value.trim(), nombre: b.querySelector('.acomp-nombre').value.trim() }))
+    .filter(a => a.nombre || a.dni);
+}
+
+function nombresAcompanantes(lista) {
+  return (lista || []).map(a => a.nombre || ('DNI ' + a.dni)).join(', ');
+}
+
+document.getElementById('ci-agregar-acomp').addEventListener('click', () => agregarAcompananteUI());
 
 (async function init() {
   const savedRole = sessionStorage.getItem('hospedaje-role');
